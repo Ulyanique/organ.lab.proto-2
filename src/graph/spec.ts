@@ -36,9 +36,19 @@ export const CATEGORIES: readonly string[] = [...new Set(ALL_SPECS.map((spec) =>
 export const HEADER_H = 28;
 export const ROW_H = 20;
 export const PORT_PAD = 6;
-export const SLIDER_H = 26;
+/**
+ * Control heights. These must equal the rendered box heights in
+ * `src/ui/components/controls/*`; `tests/ui/layout.test.tsx` fails if they drift —
+ * otherwise node bounds (hit-testing, minimap, fit-to-view) silently go stale.
+ */
+export const SLIDER_TEXT_H = 14;
+export const SLIDER_TRACK_H = 14;
+/** Label row + rail row. */
+export const SLIDER_H = SLIDER_TEXT_H + SLIDER_TRACK_H;
 export const CHOICE_H = 26;
 export const BARS_H = 92;
+/** Vertical gap between two stacked controls inside a node. */
+export const CONTROL_GAP = 6;
 export const SPECTRUM_H = 52;
 
 export function portsHeight(spec: NodeSpec): number {
@@ -47,11 +57,15 @@ export function portsHeight(spec: NodeSpec): number {
 }
 
 export function nodeHeight(spec: NodeSpec): number {
+  // 12 px outer padding plus a 6 px gap between stacked controls.
   let height = HEADER_H + portsHeight(spec) + 12;
+  if (spec.params.length > 1) height += (spec.params.length - 1) * CONTROL_GAP;
   for (const param of spec.params) {
     height += param.kind === "slider" ? SLIDER_H : param.kind === "choice" ? CHOICE_H : BARS_H;
   }
-  if (spec.extra === "spectrum") height += SPECTRUM_H + 6;
+  // No extra padding here: the spectrum is just another grid child, so the gap
+  // already separates it from the control above.
+  if (spec.extra === "spectrum") height += SPECTRUM_H;
   return height;
 }
 

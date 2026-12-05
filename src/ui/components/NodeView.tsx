@@ -1,5 +1,6 @@
 import { memo, type PointerEvent as ReactPointerEvent } from "react";
 import {
+  CONTROL_GAP,
   HEADER_H,
   PORT_PAD,
   ROW_H,
@@ -129,7 +130,7 @@ function NodeViewImpl({
           {spec.inputs.map((port, index) => (
             <div
               key={`in-${index}`}
-              className="absolute left-3.5 text-[10px] text-[#6e6e77]"
+              className="absolute left-3.5 text-[10px] text-[#9a9aa4]"
               style={{ top: PORT_PAD + index * ROW_H, lineHeight: `${ROW_H}px` }}
             >
               {port.name}
@@ -138,7 +139,7 @@ function NodeViewImpl({
           {spec.outputs.map((port, index) => (
             <div
               key={`out-${index}`}
-              className="absolute right-3.5 text-[10px] text-[#6e6e77]"
+              className="absolute right-3.5 text-[10px] text-[#9a9aa4]"
               style={{ top: PORT_PAD + index * ROW_H, lineHeight: `${ROW_H}px` }}
             >
               {port.name}
@@ -174,7 +175,7 @@ function NodeViewImpl({
         />
       ))}
 
-      <div className="px-3.5 py-1.5">
+      <div className="px-3.5 py-1.5" style={{ display: "grid", gap: CONTROL_GAP }}>
         {spec.params.map((param) => {
           const value = node.params[param.key];
           if (param.kind === "slider") {
@@ -209,11 +210,7 @@ function NodeViewImpl({
             />
           );
         })}
-        {spec.extra === "spectrum" && (
-          <div className="pt-1.5">
-            <Spectrum height={SPECTRUM_H} />
-          </div>
-        )}
+        {spec.extra === "spectrum" && <Spectrum height={SPECTRUM_H} />}
       </div>
     </div>
   );

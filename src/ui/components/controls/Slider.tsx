@@ -11,8 +11,19 @@ interface SliderProps {
 }
 
 /**
- * The value is tracked in "normalised" space (0..1) so logarithmic sliders
- * feel linear under the pointer; on pointer-up the discrete `step` is applied.
+ * Two-row control: the label and its value sit on their own text line, and the
+ * rail lives on a separate track row underneath.
+ *
+ * They must not share rows. The previous layout pinned the text to the bottom of
+ * a 26 px box and drew the rail at `bottom-6px`, which put a 1 px line straight
+ * through the glyphs' descenders — illegible on any label with «у», «р», «д» or
+ * «б», and unfixable through colour alone.
+ *
+ * The rail is a full-width hit target, not a 1 px line: dragging anywhere on the
+ * track jumps the value there, which is what the cursor implies.
+ *
+ * The value is tracked in "normalised" space (0..1) so logarithmic sliders feel
+ * linear under the pointer; on pointer-up the discrete `step` is applied.
  */
 export function Slider({ spec, value, onChange }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -38,51 +49,55 @@ export function Slider({ spec, value, onChange }: SliderProps) {
   };
 
   const normalised = clamp(toNormalised(value), 0, 1);
+  const percent = normalised * 100;
 
   return (
-    <div
-      ref={trackRef}
-      role="slider"
-      aria-label={spec.label}
-      aria-valuemin={spec.min}
-      aria-valuemax={spec.max}
-      aria-valuenow={value}
-      aria-valuetext={formatSliderValue(value, spec)}
-      tabIndex={0}
-      className="group relative flex h-[26px] cursor-ew-resize touch-none select-none flex-col justify-end"
-      title="Двойной клик — сброс"
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        capturePointer(event.currentTarget, event.pointerId);
-        setFromPointer(event.clientX);
-      }}
-      onPointerMove={(event) => {
-        if (hasPointerCapture(event.currentTarget, event.pointerId)) {
-          setFromPointer(event.clientX);
-        }
-      }}
-      onDoubleClick={() => onChange(spec.def)}
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        const direction = event.key === "ArrowRight" ? 1 : -1;
-        const delta = spec.step ?? (spec.max - spec.min) / 100;
-        onChange(clamp(value + direction * delta, spec.min, spec.max));
-      }}
-    >
-      <div className="flex justify-between text-[10px] leading-[16px]">
-        <span className="text-[#7b7b84] group-hover:text-[#b4b4bc]">{spec.label}</span>
-        <span className="tabular-nums text-[#d2d2d8]">{formatSliderValue(value, spec)}</span>
+    <div className="group select-none" role="group" aria-label={spec.label}>
+      <div className="flex items-baseline justify-between text-[10px] leading-[14px]">
+        <span className="text-[#a0a0aa] group-hover:text-[#c8c8d0]">{spec.label}</span>
+        <span className="tabular-nums text-[#e4e4ea]">{formatSliderValue(value, spec)}</span>
       </div>
-      <div className="absolute inset-x-0 bottom-[6px] h-px bg-[#2b2b32]" />
       <div
-        className="absolute bottom-[6px] left-0 h-px bg-[#d8d8de]"
-        style={{ width: `${normalised * 100}%` }}
-      />
-      <div
-        className="absolute bottom-[3px] h-[7px] w-px bg-white"
-        style={{ left: `calc(${normalised * 100}% - 0.5px)` }}
-      />
+        ref={trackRef}
+        role="slider"
+        aria-label={spec.label}
+        aria-valuemin={spec.min}
+        aria-valuemax={spec.max}
+        aria-valuenow={value}
+        aria-valuetext={formatSliderValue(value, spec)}
+        tabIndex={0}
+        title="Двойной клик — сброс"
+        className="relative h-[14px] cursor-ew-resize touch-none"
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          capturePointer(event.currentTarget, event.pointerId);
+          setFromPointer(event.clientX);
+        }}
+        onPointerMove={(event) => {
+          if (hasPointerCapture(event.currentTarget, event.pointerId)) {
+            setFromPointer(event.clientX);
+          }
+        }}
+        onDoubleClick={() => onChange(spec.def)}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const direction = event.key === "ArrowRight" ? 1 : -1;
+          const delta = spec.step ?? (spec.max - spec.min) / 100;
+          onChange(clamp(value + direction * delta, spec.min, spec.max));
+        }}
+      >
+        {/* Rail, centred in the 14 px target so the pointer does not have to be exact. */}
+        <div className="absolute inset-x-0 top-[6px] h-[2px] rounded-full bg-[#333340]" />
+        <div
+          className="absolute top-[6px] left-0 h-[2px] rounded-full bg-[#c9c9d2]"
+          style={{ width: `${percent}%` }}
+        />
+        <div
+          className="absolute top-[2px] h-[10px] w-[2px] -translate-x-1/2 bg-white"
+          style={{ left: `${percent}%` }}
+        />
+      </div>
     </div>
   );
 }

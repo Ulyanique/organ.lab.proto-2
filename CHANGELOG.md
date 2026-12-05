@@ -11,6 +11,22 @@ are generated from those changesets.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sliders drew their rail through the label text.** The control was one 26 px box with the
+  text row bottom-aligned, so the `bottom-6px` rail and its marker landed inside the glyph
+  band — «Блуждание», «Напряжение» and «Пустые квинты» were physically crossed out. The row is
+  now structural: label and value on their own line, rail on a separate 14 px track with a
+  full-height hit target. Nodes reserve the new height (`SLIDER_H` = 14 text + 14 track) plus
+  a `CONTROL_GAP`, so minimap, fit-to-view and click targets stay aligned with what is drawn.
+
+### Changed
+
+- **Control text is legible at 10 px.** Labels moved `#7b7b84` → `#a0a0aa` (4.63:1 → 7.49:1 on
+  the node surface) and port names `#6e6e77` → `#9a9aa4` (3.84:1 → 6.96:1, which was below
+  WCAG AA). Values are now visibly brighter than labels (`#e4e4ea`) so the eye finds the
+  number before the name.
+
 ### Added
 
 - **Document migration framework** (`src/graph/migrations.ts`). The stored document is now

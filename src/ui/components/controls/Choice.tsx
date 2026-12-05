@@ -14,7 +14,7 @@ export function Choice({ spec, value, onChange }: ChoiceProps) {
 
   return (
     <div className="flex h-[26px] select-none items-center justify-between text-[10px]">
-      <span className="text-[#7b7b84]">{spec.label}</span>
+      <span className="text-[#a0a0aa]">{spec.label}</span>
       <div className="flex items-center">
         <button
           type="button"
@@ -27,7 +27,7 @@ export function Choice({ spec, value, onChange }: ChoiceProps) {
         <button
           type="button"
           aria-label={`${spec.label}: текущее`}
-          className="min-w-[88px] text-center text-[#d2d2d8]"
+          className="min-w-[88px] text-center text-[#e4e4ea]"
           onClick={() => step(1)}
         >
           {spec.options[value] ?? "—"}

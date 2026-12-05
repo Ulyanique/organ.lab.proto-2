@@ -69,7 +69,21 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       walks the actual upgrade path. First real step shipped with it: **document v2 drops
       `view`**, the camera is device state and no longer travels inside a shared patch.
 
-## v1.3 — Musical depth
+## v1.3 — Node ergonomics
+
+- [x] **Slider layout fix** — label row and rail row are separate boxes; the rail no longer
+      crosses the text (`tests/ui/layout.test.tsx` guards the structure, and the guard was
+      verified by re-introducing the old markup and watching it fail).
+- [x] **Legible 10 px text** — labels and port names above WCAG AA, values brighter than
+      labels.
+- [ ] **Find the right spec file without reading four of them** — node specs are split by
+      category (`generators.ts`, `sound.ts`, …), and editing the wrong one is silent. Add a
+      `npm run where <node|param>` helper that resolves a node type or parameter label to its
+      defining file and line.
+- [ ] **Per-category spec smoke test** — assert every spec file contributes at least one node
+      and that no two files declare the same `type`.
+
+## v1.4 — Musical depth
 
 - [ ] Pluggable **harmony models** (Markov, functional, ambient drones) behind a strategy
       interface.
@@ -78,7 +92,7 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 - [ ] **Per-voice mix** inside the organ unit (per-division drawbars).
 - [ ] **MIDI-out** for the scheduled notes (Web MIDI).
 
-## v1.4 — Performance and audio quality
+## v1.5 — Performance and audio quality
 
 - [ ] Move impulse-response generation into an **AudioWorklet** (off the main thread).
 - [ ] **Voice pooling** for the organ (recycle oscillators instead of allocating per note).
@@ -86,7 +100,7 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 - [ ] Benchmark harness (Vitest `bench`) for reconcile, generator ticks, IR generation.
 - [ ] Offline render mode using `OfflineAudioContext` for deterministic exports.
 
-## v1.5 — Platform
+## v1.6 — Platform
 
 - [ ] **PWA**: installable, offline-first, cached app shell.
 - [ ] **e2e tests** with Playwright covering patch editing and transport.
@@ -96,7 +110,7 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 ---
 
-## v1.6 — LABS interoperability
+## v1.7 — LABS interoperability
 
 - [ ] **Agree the patch exchange envelope with `organ.lab.proto-1`** (`INTEROPERABILITY.md`
       in LABS): common `{format, version, graph, meta}` + sanitiser + migration, proven by

@@ -112,6 +112,19 @@ The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESE
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
 
+**Control geometry lives in one place.** Heights in `src/graph/spec.ts` (`SLIDER_H`, `CHOICE_H`,
+`BARS_H`, `CONTROL_GAP`) must equal the rendered boxes in `src/ui/components/controls/*` —
+`tests/ui/layout.test.tsx` fails otherwise. Node bounds feed hit-testing, the minimap and
+fit-to-view, so a token that disagrees with the DOM does not look broken, it _silently_
+misplaces click targets.
+
+**A text row and a rail never share a row.** Sliders give the label its own line; the rail
+sits on a separate track with a full-height hit target. The original layout drew a 1 px rail
+inside a 26 px box whose text was bottom-aligned, which put the line through the glyphs'
+descenders — unreadable on «Пустые квинты» and unfixable through colour. Body text is 10 px,
+so labels need ≥ 4.5:1 contrast; `#a0a0aa` on the node surface is 7.49:1, `#6e6e77` was 3.84:1
+and failed.
+
 **Changing the stored document means shipping a migration.** Bump
 `CURRENT_DOCUMENT_VERSION` and the `patchDocumentSchema` literal **together**, add one entry to
 `MIGRATIONS`, and add a frozen document to `tests/fixtures/migrations.ts` — the suite fails if a
