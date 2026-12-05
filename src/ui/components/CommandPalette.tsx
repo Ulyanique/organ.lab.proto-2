@@ -13,6 +13,8 @@ interface CommandPaletteProps {
   presets: readonly { id: string; name: string }[];
   hasSelection: boolean;
   hasClipboard: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
   onClose: () => void;
   onRun: (command: Command) => void;
 }
@@ -29,6 +31,8 @@ export function CommandPalette({
   presets,
   hasSelection,
   hasClipboard,
+  undoLabel,
+  redoLabel,
   onClose,
   onRun,
 }: CommandPaletteProps) {
@@ -40,8 +44,12 @@ export function CommandPalette({
   const listRef = useRef<HTMLUListElement>(null);
 
   const results = useMemo(
-    () => filterCommands(buildCommands({ nodes, presets }, { hasSelection, hasClipboard }), query),
-    [nodes, presets, hasSelection, hasClipboard, query],
+    () =>
+      filterCommands(
+        buildCommands({ nodes, presets }, { hasSelection, hasClipboard, undoLabel, redoLabel }),
+        query,
+      ),
+    [nodes, presets, hasSelection, hasClipboard, undoLabel, redoLabel, query],
   );
 
   // Clamp during render instead of in an effect: the list can shrink as the

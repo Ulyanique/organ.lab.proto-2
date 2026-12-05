@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useReducer } from "react";
 import { patchReducer, type PatchAction } from "../../graph/actions";
+import { buildHistoryPreview, type HistorySnapshot } from "../lib/history";
 import type { Graph } from "../../graph/types";
 
 const LIMIT = 100;
@@ -53,6 +54,12 @@ export interface PatchHistory {
   redo: () => void;
   /** Replace the whole graph (preset load) as an undoable step. */
   reset: (graph: Graph) => void;
+  /** Labelled view of the stack for the history panel and hotkey hints. */
+  snapshot: HistorySnapshot;
+  /** Label of the step `undo()` would revert, if any. */
+  undoLabel: string | null;
+  /** Label of the step `redo()` would reapply, if any. */
+  redoLabel: string | null;
 }
 
 /** Reducer + undo/redo stack for the patch graph. */
@@ -79,8 +86,9 @@ export function usePatchHistory(initial: Graph): PatchHistory {
     [],
   );
 
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const snapshot = buildHistoryPreview(state.past, state.present, state.future);
+    return {
       graph: state.present,
       canUndo: state.past.length > 0,
       canRedo: state.future.length > 0,
@@ -89,7 +97,9 @@ export function usePatchHistory(initial: Graph): PatchHistory {
       undo,
       redo,
       reset,
-    }),
-    [state, dispatch, applyTransient, undo, redo, reset],
-  );
+      snapshot,
+      undoLabel: snapshot.entries.find((entry) => entry.direction === "past")?.label ?? null,
+      redoLabel: snapshot.entries.find((entry) => entry.direction === "future")?.label ?? null,
+    };
+  }, [state, dispatch, applyTransient, undo, redo, reset]);
 }

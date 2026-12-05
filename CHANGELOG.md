@@ -13,6 +13,15 @@ are generated from those changesets.
 
 ### Added
 
+- **Undo/redo UI** — ↶ / ↷ buttons in the header (`HistoryControls`) that disable
+  themselves honestly and name their step in the tooltip and accessible name
+  («Отменить: Перемещено 3 узла»), plus an `История` popover listing the nearest undo
+  steps and the queued redo steps. Step labels come from `src/ui/lib/history.ts`, which
+  diffs consecutive graphs (`Добавлен «Фильтр»`, `Вставлено 2 узла`, `Соединено: 1 кабель`,
+  `Изменён параметр`, `Удалено 3 узла`), so preset switches and imports are described too
+  and the reducer needs no bookkeeping. Russian plurals are handled (`1 узел / 2 узла /
+  5 узлов`, with the 11–14 exception). The palette now offers `Отменить: <шаг>` as the
+  first match for «отменить».
 - **Copy / paste / duplicate for nodes** (`Ctrl/Cmd+C`, `Ctrl/Cmd+V`, `Ctrl/Cmd+D` plus
   palette commands). The pure model lives in `src/graph/clipboard.ts`: a selection is
   snapshotted with only the cables whose two ends are inside it, parameters are deep-copied

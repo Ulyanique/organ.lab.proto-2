@@ -25,8 +25,11 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 ## v1.1 — Editing ergonomics
 
-- [ ] **Undo/redo UI** (Ctrl+Z / Ctrl+Shift+Z already wired; add affordances + history
-      panel).
+- [x] **Undo/redo UI** — ↶ / ↷ buttons with real `disabled` state and tooltips naming the
+      step («Отменить: Перемещено 3 узла»), plus a history popover listing recent undo and
+      redo steps. Labels are derived by diffing consecutive graphs
+      (`src/ui/lib/history.ts`), so presets and imports read sensibly and the reducer stays
+      bookkeeping-free.
 - [x] **Multi-select and box selection** on the canvas — click/shift-click, marquee,
       group drag, arrow-key nudge, Delete, Ctrl+A; every gesture is one undo step.
 - [x] **Minimap** for large patches — click/drag to recentre the camera.

@@ -51,6 +51,9 @@ npm run dev        # http://localhost:5173
 - **Click a node** to select it, **Shift+click** to extend, **Shift+drag** on empty canvas to
   marquee-select, **Ctrl/Cmd+A** to select all. **↑↓←→** nudges the selection (Shift = 24 px),
   **Delete** removes it — each gesture is one undo step.
+- **↶ / ↷ in the header** — undo and redo, with a tooltip that names the step;
+  **История** opens a popover listing recent undo and redo steps. Shortcuts stay
+  `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z`.
 - **Ctrl/Cmd+C · Ctrl/Cmd+V · Ctrl/Cmd+D** — copy, paste and duplicate the selection.
   Cables are copied only when both ends are selected; pasted nodes get new ids and land one
   grid step away, so pasting next to the original never collides.

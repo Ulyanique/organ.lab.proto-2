@@ -33,6 +33,10 @@ export interface CommandAvailability {
   hasSelection?: boolean;
   /** The in-app clipboard holds a payload. */
   hasClipboard?: boolean;
+  /** Label of the step `Ctrl+Z` would revert («Перемещено 3 узла»). */
+  undoLabel?: string | null;
+  /** Label of the step `Ctrl+Shift+Z` would reapply. */
+  redoLabel?: string | null;
 }
 
 /** Lowercase + fold the handful of Cyrillic letters that look like latin ones. */
@@ -121,6 +125,8 @@ function patchCommands(): Command[] {
 function selectionCommands({
   hasSelection = false,
   hasClipboard = false,
+  undoLabel = null,
+  redoLabel = null,
 }: CommandAvailability): Command[] {
   const blocked = (available: boolean) => (available ? [] : ["недоступно"]);
   return [
@@ -159,8 +165,19 @@ function selectionCommands({
       hint: "Ctrl+D",
       keywords: blocked(hasSelection),
     },
-    { id: "history:undo", kind: "view", label: "Отменить", hint: "Ctrl+Z" },
-    { id: "history:redo", kind: "view", label: "Повторить", hint: "Ctrl+Shift+Z" },
+    {
+      id: "history:undo",
+      kind: "view",
+      label: undoLabel ? `Отменить: ${undoLabel}` : "Отменить",
+      hint: "Ctrl+Z",
+      keywords: undoLabel ? [] : ["недоступно"],
+    },
+    {
+      id: "history:redo",
+      kind: "view",
+      label: redoLabel ? `Повторить: ${redoLabel}` : "Повторить",
+      hint: "Ctrl+Shift+Z",
+    },
   ];
 }
 

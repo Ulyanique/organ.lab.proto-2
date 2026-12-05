@@ -104,6 +104,11 @@ The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESE
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
 
+**History labels are derived, not stored.** `src/ui/lib/history.ts` diffs two graph states to
+describe a step; the undo stack keeps plain graphs and the reducer stays free of command
+objects. Add new action types to `describeTransition` only when the diff cannot tell them
+apart (pasting nodes _and_ cables is the existing example).
+
 **Ids are generated outside the reducer.** `pasteSelection` mints node/cable ids, so it runs
 once in `usePatchSession` and the result is committed through `history.reset`; calling it
 inside `patchReducer` would produce ids the selection can never match. Grid snapping uses
@@ -211,6 +216,10 @@ the PR description.
 - Selection semantics live in `src/ui/lib/selection.ts` (pure); the canvas only maps
   pointer events onto it. Bulk edits go through `node/moveMany` / `node/removeMany` so a
   gesture produces exactly one undo entry.
+- The undo/redo buttons carry the step name in both `title` and `aria-label`, so the
+  information is not hover-only; the history popover is a `role="dialog"` with Escape,
+  close-button and outside-click exits, and the trigger is excluded from the outside-click
+  check so a second click on it still toggles.
 - The command palette follows the ARIA combobox + listbox pattern: the input owns
   `aria-expanded` / `aria-activedescendant`, options are `role="option"` with stable ids,
   and the index is clamped during render instead of being reset in an effect.

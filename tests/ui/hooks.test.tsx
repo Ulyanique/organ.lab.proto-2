@@ -40,6 +40,22 @@ describe("usePatchHistory", () => {
     expect(result.current.canUndo).toBe(false);
   });
 
+  it("labels the next undo and redo steps", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    expect(result.current.undoLabel).toBeNull();
+    expect(result.current.redoLabel).toBeNull();
+
+    act(() => result.current.dispatch({ type: "node/removeMany", ids: ["flt", "dly"] }));
+    expect(result.current.undoLabel).toBe("Удалено 2 узла");
+    expect(result.current.snapshot.entries).toHaveLength(1);
+
+    act(() => result.current.undo());
+    expect(result.current.undoLabel).toBeNull();
+    expect(result.current.redoLabel).toBe("Удалено 2 узла");
+    // Redo steps are still listed, dimmed, in the panel.
+    expect(result.current.snapshot.entries[0]).toMatchObject({ direction: "future" });
+  });
+
   it("resets to a new graph as an undoable step", () => {
     const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
     act(() => result.current.reset({ nodes: [], edges: [] }));

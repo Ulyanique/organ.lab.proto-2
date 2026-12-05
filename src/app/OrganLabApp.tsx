@@ -5,6 +5,7 @@ import { Header } from "../ui/components/Header";
 import { NodePalette } from "../ui/components/NodePalette";
 import { PatchCanvas } from "../ui/components/PatchCanvas";
 import { CommandPalette } from "../ui/components/CommandPalette";
+import { HistoryControls } from "../ui/components/HistoryControls";
 import { PatchTransferBar } from "../ui/components/PatchTransferBar";
 import { StatusBar } from "../ui/components/StatusBar";
 import type { Command } from "../ui/lib/commands";
@@ -15,6 +16,7 @@ import { usePatchSession } from "./usePatchSession";
 export function OrganLabApp() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const session = usePatchSession(containerRef);
   const { history, viewport, status } = session;
 
@@ -156,6 +158,20 @@ export function OrganLabApp() {
         running={session.running}
         onSelectPreset={session.selectPreset}
         onToggleTransport={() => void session.toggleTransport()}
+        history={
+          <HistoryControls
+            snapshot={history.snapshot}
+            undoLabel={history.undoLabel}
+            redoLabel={history.redoLabel}
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            open={historyOpen}
+            onToggleOpen={() => setHistoryOpen((open) => !open)}
+            onClose={() => setHistoryOpen(false)}
+            onUndo={history.undo}
+            onRedo={history.redo}
+          />
+        }
         transfer={
           <PatchTransferBar
             onExport={exportCurrentPatch}
@@ -202,6 +218,8 @@ export function OrganLabApp() {
           presets={presets}
           hasSelection={session.selection.ids.length > 0}
           hasClipboard={session.hasClipboard}
+          undoLabel={history.undoLabel}
+          redoLabel={history.redoLabel}
           onClose={() => setPaletteOpen(false)}
           onRun={runCommand}
         />

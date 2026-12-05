@@ -294,6 +294,102 @@ describe("OrganLabApp", () => {
     });
   });
 
+  describe("undo history UI", () => {
+    const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
+
+    const openHistory = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "История изменений" }));
+      return screen.getByRole("dialog", { name: "История изменений" });
+    };
+
+    it("disables undo and redo on a fresh patch", () => {
+      render(<OrganLabApp />);
+      expect(screen.getByRole("button", { name: "Отменить" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Повторить" })).toBeDisabled();
+    });
+
+    it("enables undo after an edit and names the step in the tooltip", async () => {
+      render(<OrganLabApp />);
+      const before = nodeEls().length;
+      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+
+      const undo = await screen.findByRole("button", { name: "Отменить: Добавлен «Фильтр»" });
+      expect(undo).toBeEnabled();
+      expect(undo).toHaveAttribute("title", expect.stringContaining("Ctrl+Z"));
+      await userEvent.click(undo);
+      await waitFor(() => expect(nodeEls().length).toBe(before));
+    });
+
+    it("lists history steps, newest first, and runs undo from the panel", async () => {
+      render(<OrganLabApp />);
+      const before = nodeEls().length;
+      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await userEvent.click(screen.getByRole("button", { name: /^Эхо/ }));
+
+      const panel = await openHistory();
+      const items = Array.from(panel.querySelectorAll("li"));
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent("Добавлен «Эхо»");
+      expect(items[1]).toHaveTextContent("Добавлен «Фильтр»");
+
+      await userEvent.click(screen.getByRole("button", { name: "← Отменить" }));
+      await waitFor(() => expect(nodeEls().length).toBe(before + 1));
+      expect(screen.getByRole("dialog", { name: "История изменений" })).toBeInTheDocument();
+    });
+
+    it("shows an empty state before any edit", async () => {
+      render(<OrganLabApp />);
+      const panel = await openHistory();
+      expect(panel).toHaveTextContent("Пока нечего отменять");
+      expect(screen.getByRole("button", { name: "← Отменить" })).toBeDisabled();
+    });
+
+    it("closes on Escape, on the close button and on an outside click", async () => {
+      render(<OrganLabApp />);
+      await openHistory();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "История изменений" })).not.toBeInTheDocument(),
+      );
+
+      await openHistory();
+      await userEvent.click(screen.getByRole("button", { name: "Закрыть историю" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "История изменений" })).not.toBeInTheDocument(),
+      );
+
+      await openHistory();
+      fireEvent.pointerDown(document.body);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "История изменений" })).not.toBeInTheDocument(),
+      );
+    });
+
+    it("keeps the panel open when its toggle is clicked again", async () => {
+      render(<OrganLabApp />);
+      await openHistory();
+      // The trigger click is followed by the window pointerdown handler; it must not close.
+      fireEvent.pointerDown(screen.getByRole("button", { name: "История изменений" }));
+      expect(screen.getByRole("dialog", { name: "История изменений" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "История изменений" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "История изменений" })).not.toBeInTheDocument(),
+      );
+    });
+
+    it("offers the named step in the command palette", async () => {
+      render(<OrganLabApp />);
+      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+
+      act(() => {
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      });
+      const input = screen.getByRole("combobox", { name: "Поиск команды" });
+      await userEvent.type(input, "отменить");
+      expect(screen.getAllByRole("option")[0]).toHaveTextContent("Отменить: Добавлен «Фильтр»");
+    });
+  });
+
   describe("copy, paste and duplicate", () => {
     const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
     const selectedEls = () =>

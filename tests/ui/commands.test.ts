@@ -83,6 +83,25 @@ describe("buildCommands", () => {
     }
   });
 
+  it("names the step that undo would revert", () => {
+    const plain = buildCommands(sources).find((c) => c.id === "history:undo");
+    expect(plain?.label).toBe("Отменить");
+    expect(plain?.keywords).toContain("недоступно");
+
+    const named = buildCommands(sources, {
+      undoLabel: "Перемещено 3 узла",
+      redoLabel: "Добавлен «Фильтр»",
+    });
+    expect(named.find((c) => c.id === "history:undo")?.label).toBe("Отменить: Перемещено 3 узла");
+    expect(named.find((c) => c.id === "history:undo")?.keywords).not.toContain("недоступно");
+    expect(named.find((c) => c.id === "history:redo")?.label).toBe("Повторить: Добавлен «Фильтр»");
+  });
+
+  it("still finds the undo command by its verb, not by its detail", () => {
+    const commands = buildCommands(sources, { undoLabel: "Перемещено 3 узла" });
+    expect(filterCommands(commands, "отменить")[0]?.id).toBe("history:undo");
+  });
+
   it("gates paste on the clipboard, independently of the selection", () => {
     const paste = (flags: { hasSelection?: boolean; hasClipboard?: boolean }) =>
       buildCommands(sources, flags).find((c) => c.id === "selection:paste")?.keywords;
