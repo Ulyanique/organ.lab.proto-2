@@ -15,9 +15,22 @@ interface HeaderProps {
   history?: ReactNode;
   /** Patch library affordances (save / open named slots). */
   library?: ReactNode;
+  /**
+   * Compact layout: drop the clock, the brand wordmark and the interchange group,
+   * which all live behind the palette and the context menu on small screens.
+   */
+  compact?: boolean;
+  /** Opens the node catalogue drawer. Rendered as a leading trigger when present. */
+  onOpenNodes?: () => void;
 }
 
-/** Top bar: brand, preset switcher, transport clock and play/stop. */
+/**
+ * Top bar: brand, preset switcher, transport and the patch actions.
+ *
+ * Deliberately bare. Group labels ("ПАПТЧ", "ОБМЕН") were removed: the buttons they
+ * labelled sit together and already say what they do, and every label cost a row
+ * of width that compact screens do not have.
+ */
 export function Header({
   presets,
   activePreset,
@@ -28,25 +41,40 @@ export function Header({
   transfer,
   history,
   library,
+  compact = false,
+  onOpenNodes,
 }: HeaderProps) {
   return (
-    <header className="flex h-12 shrink-0 items-center gap-7 border-b border-[#222228] px-4">
-      <div className="flex items-center gap-3">
-        <span className="block h-[9px] w-[9px] border border-white" />
-        <h1 className="text-[11px] font-medium uppercase tracking-[0.38em] text-white">
-          Organum Infinitum
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-[#222228] px-2 sm:gap-5 sm:px-4">
+      {onOpenNodes && (
+        <button
+          type="button"
+          aria-label="Каталог узлов"
+          aria-haspopup="dialog"
+          className="flex h-8 w-8 shrink-0 items-center justify-center border border-[#2a2a31] text-[13px] text-[#9a9aa4] hover:border-[#55555e] hover:text-white"
+          onClick={onOpenNodes}
+        >
+          ≡
+        </button>
+      )}
+
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="block h-[9px] w-[9px] shrink-0 border border-white" />
+        <h1 className="truncate text-[11px] font-medium uppercase tracking-[0.3em] text-white">
+          {/* On compact screens the brand collapses to its mark; the full name is
+              still the accessible heading. */}
+          <span className={compact ? "sr-only" : undefined}>Organum Infinitum</span>
         </h1>
       </div>
 
-      <nav aria-label="Патчи" className="flex items-center gap-2">
-        <span className="mr-1 text-[9px] uppercase tracking-[0.25em] text-[#5d5d66]">Патч</span>
+      <nav aria-label="Патчи" className="flex items-center gap-1.5">
         {presets.map((preset) => (
           <Button
             key={preset.id}
             variant="outline"
             active={activePreset === preset.id}
             aria-pressed={activePreset === preset.id}
-            className="px-3 py-1.5 text-[10px] uppercase tracking-[0.18em]"
+            className="px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em] sm:px-3 sm:tracking-[0.18em]"
             onClick={() => onSelectPreset(preset.id)}
           >
             {preset.name}
@@ -54,16 +82,18 @@ export function Header({
         ))}
       </nav>
 
-      <div className="ml-auto flex items-center gap-5">
-        {history}
+      <div className="ml-auto flex items-center gap-3 sm:gap-5">
+        {!compact && transfer}
         {library}
-        {transfer}
-        <span className="text-[11px] tabular-nums tracking-[0.1em] text-[#80808a]">
-          {formatClock(elapsed)}
-        </span>
+        {history}
+        {!compact && (
+          <span className="hidden text-[11px] tabular-nums tracking-[0.1em] text-[#80808a] md:inline">
+            {formatClock(elapsed)}
+          </span>
+        )}
         <Button
           variant="solid"
-          className="w-[132px] py-1.5 text-[10px] uppercase tracking-[0.3em]"
+          className="w-[104px] shrink-0 py-1.5 text-[10px] uppercase tracking-[0.2em] sm:w-[132px] sm:tracking-[0.3em]"
           aria-pressed={running}
           onClick={onToggleTransport}
         >

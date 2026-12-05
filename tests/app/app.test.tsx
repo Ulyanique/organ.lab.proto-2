@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OrganLabApp } from "../../src/app/OrganLabApp";
 import { CURRENT_STORAGE_KEY } from "../../src/graph/persistence";
@@ -335,6 +335,213 @@ describe("OrganLabApp", () => {
       render(<OrganLabApp />);
       // Falls back to the default preset rather than guessing at v99.
       expect(document.querySelectorAll("[data-node-id]").length).toBeGreaterThan(2);
+    });
+  });
+
+  describe("context menu", () => {
+    /** Right-click somewhere on the canvas background. */
+    const openCanvasMenu = () => {
+      const canvas = document.querySelector("[data-bg]") as HTMLElement;
+      fireEvent.contextMenu(canvas, { clientX: 200, clientY: 200 });
+      return screen.getByRole("menu");
+    };
+
+    it("opens on right-click and hides the browser's own menu", () => {
+      render(<OrganLabApp />);
+      const menu = openCanvasMenu();
+      expect(menu).toBeInTheDocument();
+    });
+
+    it("adds a node from the menu — the rail is no longer the only way", async () => {
+      render(<OrganLabApp />);
+      const before = screen.getAllByText(/Узлов \d+/)[0].textContent;
+      const menu = openCanvasMenu();
+      await userEvent.click(within(menu).getByRole("menuitem", { name: "Фильтр" }));
+      expect(screen.getAllByText(/Узлов \d+/)[0].textContent).not.toBe(before);
+      // Choosing an action closes the menu; it is not a panel.
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    it("offers node actions when a node is right-clicked, and selects it first", () => {
+      render(<OrganLabApp />);
+      const node = document.querySelector("[data-node-id]") as HTMLElement;
+      fireEvent.contextMenu(node, { clientX: 120, clientY: 120 });
+      const menu = screen.getByRole("menu");
+      expect(within(menu).getByRole("menuitem", { name: /Удалить узел/ })).toBeInTheDocument();
+      // The menu acts on what was pointed at, so the node became the selection.
+      expect(node).toHaveAttribute("data-selected", "1");
+    });
+
+    it("deletes the node it was opened on", async () => {
+      render(<OrganLabApp />);
+      const node = document.querySelector("[data-node-id]") as HTMLElement;
+      const before = screen.getAllByText(/Узлов \d+/)[0].textContent;
+      fireEvent.contextMenu(node, { clientX: 120, clientY: 120 });
+      await userEvent.click(screen.getByRole("menuitem", { name: /Удалить узел/ }));
+      expect(screen.getAllByText(/Узлов \d+/)[0].textContent).not.toBe(before);
+    });
+
+    it("closes on Escape without touching the patch", async () => {
+      render(<OrganLabApp />);
+      const before = screen.getAllByText(/Узлов \d+/)[0].textContent;
+      openCanvasMenu();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(screen.getAllByText(/Узлов \d+/)[0].textContent).toBe(before);
+    });
+
+    it("does not open the browser menu (default prevented)", () => {
+      render(<OrganLabApp />);
+      const canvas = document.querySelector("[data-bg]") as HTMLElement;
+      const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+      canvas.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it("clamps itself inside a small viewport", () => {
+      render(<OrganLabApp />);
+      const canvas = document.querySelector("[data-bg]") as HTMLElement;
+      fireEvent.contextMenu(canvas, { clientX: 99999, clientY: 99999 });
+      const menu = screen.getByRole("menu");
+      expect(Number.parseInt(menu.style.left, 10)).toBeLessThanOrEqual(window.innerWidth);
+    });
+  });
+
+  describe("touch input", () => {
+    /** A pointerdown the way a finger would produce it. */
+    const fingerDown = (element: Element, x = 100, y = 100) =>
+      fireEvent.pointerDown(element, {
+        pointerId: 1,
+        pointerType: "touch",
+        clientX: x,
+        clientY: y,
+      });
+
+    it("opens the menu after a long press", async () => {
+      vi.useFakeTimers();
+      try {
+        render(<OrganLabApp />);
+        const canvas = document.querySelector("[data-bg]") as HTMLElement;
+        fingerDown(canvas);
+        expect(screen.queryByRole("menu")).toBeNull();
+        await act(async () => vi.advanceTimersByTime(500));
+        expect(screen.getByRole("menu")).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("cancels the long press when the finger moves", async () => {
+      vi.useFakeTimers();
+      try {
+        render(<OrganLabApp />);
+        const canvas = document.querySelector("[data-bg]") as HTMLElement;
+        fingerDown(canvas);
+        fireEvent.pointerMove(canvas, {
+          pointerId: 1,
+          pointerType: "touch",
+          clientX: 160,
+          clientY: 100,
+        });
+        await act(async () => vi.advanceTimersByTime(500));
+        expect(screen.queryByRole("menu")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("cancels the long press on an early release", async () => {
+      vi.useFakeTimers();
+      try {
+        render(<OrganLabApp />);
+        const canvas = document.querySelector("[data-bg]") as HTMLElement;
+        fingerDown(canvas);
+        fireEvent.pointerUp(canvas, { pointerId: 1, pointerType: "touch" });
+        await act(async () => vi.advanceTimersByTime(500));
+        expect(screen.queryByRole("menu")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("never arms a long press for a mouse", async () => {
+      vi.useFakeTimers();
+      try {
+        render(<OrganLabApp />);
+        const canvas = document.querySelector("[data-bg]") as HTMLElement;
+        fireEvent.pointerDown(canvas, {
+          pointerId: 1,
+          pointerType: "mouse",
+          clientX: 100,
+          clientY: 100,
+        });
+        await act(async () => vi.advanceTimersByTime(600));
+        // Mice use right-click; a timer would fight with drag-to-pan.
+        expect(screen.queryByRole("menu")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("compact layout", () => {
+    // `stubGlobal` is not undone by `restoreAllMocks`, so without this the phone
+    // viewport leaked into every later test in this file.
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    const withWidth = (width: number) => {
+      // jsdom has no matchMedia; the hook falls back to a desktop viewport, so the
+      // breakpoints are exercised through a stub that answers like a browser.
+      vi.stubGlobal("innerWidth", width);
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query.includes("min-width: 1024px")
+          ? width >= 1024
+          : query.includes("min-width: 720px")
+            ? width >= 720
+            : query.includes("pointer: coarse")
+              ? width < 720
+              : false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+    };
+
+    it("folds the node rail into a drawer on a phone", async () => {
+      withWidth(390);
+      render(<OrganLabApp />);
+      // No permanent catalogue column...
+      expect(screen.queryByRole("complementary")).toBeNull();
+      // ...but a trigger, and the catalogue behind it.
+      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
+      expect(screen.getByRole("complementary", { name: "Каталог узлов" })).toBeInTheDocument();
+    });
+
+    it("closes the drawer after adding a node from it", async () => {
+      withWidth(390);
+      render(<OrganLabApp />);
+      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
+      const drawer = screen.getByRole("complementary", { name: "Каталог узлов" });
+      await userEvent.click(within(drawer).getByRole("button", { name: /^Фильтр/ }));
+      expect(screen.queryByRole("complementary", { name: "Каталог узлов" })).toBeNull();
+    });
+
+    it("keeps the permanent rail on a desktop", () => {
+      withWidth(1440);
+      render(<OrganLabApp />);
+      expect(screen.getByRole("complementary")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Каталог узлов" })).toBeNull();
+    });
+
+    it("drops mouse-only hints on a touch device", async () => {
+      withWidth(390);
+      render(<OrganLabApp />);
+      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
+      const drawer = screen.getByRole("complementary", { name: "Каталог узлов" });
+      expect(within(drawer).queryByText(/Колесо — масштаб/)).toBeNull();
+      expect(within(drawer).getByText(/Щипок — масштаб/)).toBeInTheDocument();
     });
   });
 

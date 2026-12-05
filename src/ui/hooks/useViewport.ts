@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { clamp } from "../../core/math";
 import type { NodeData, View } from "../../graph/types";
-import { IDENTITY_VIEW, fitView, zoomAt, type Size } from "../lib/viewport";
+import { IDENTITY_VIEW, MAX_ZOOM, MIN_ZOOM, fitView, zoomAt, type Size } from "../lib/viewport";
 
 export interface Viewport {
   view: View;
@@ -95,6 +95,76 @@ export function useViewport(
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
+  }, [containerRef]);
+
+  /**
+   * Pinch-zoom for touch.
+   *
+   * A phone has no wheel, so without this the canvas can only be panned. Two
+   * pointers are tracked by id; the gesture zooms around their midpoint, which is
+   * what the hand expects. One pointer is left to the canvas (pan and drags), so
+   * this only ever engages at two.
+   */
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const points = new Map<number, { x: number; y: number }>();
+    let startDistance = 0;
+    let startZoom = 1;
+    let startView: View = IDENTITY_VIEW;
+
+    const distance = () => {
+      const [a, b] = [...points.values()];
+      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
+
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") return;
+      points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (points.size === 2) {
+        startDistance = distance();
+        // Read the live view from the ref: `setView` is processed on the next
+        // render, so capturing the start state inside its updater would leave the
+        // gesture working from a stale (often identity) view.
+        startView = viewRef.current;
+        startZoom = startView.z;
+      }
+    };
+
+    const onMove = (event: PointerEvent) => {
+      if (!points.has(event.pointerId)) return;
+      points.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (points.size !== 2 || startDistance < 8) return;
+      const [a, b] = [...points.values()];
+      if (!a || !b) return;
+      const rect = el.getBoundingClientRect();
+      const factor = distance() / startDistance;
+      const zoom = clamp(startZoom * factor, MIN_ZOOM, MAX_ZOOM);
+      // Keep the point between the fingers stationary while the spread changes.
+      const anchor = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
+      const k = zoom / startView.z;
+      setView({
+        z: zoom,
+        x: anchor.x - (anchor.x - startView.x) * k,
+        y: anchor.y - (anchor.y - startView.y) * k,
+      });
+    };
+
+    const onUp = (event: PointerEvent) => {
+      points.delete(event.pointerId);
+      if (points.size < 2) startDistance = 0;
+    };
+
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onUp);
+    };
   }, [containerRef]);
 
   // Initial fit once layout is known.

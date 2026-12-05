@@ -83,6 +83,17 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       is declared once, and each spec's category matches its file
       (`tests/graph/spec.test.ts`).
 
+### v1.3.1 — Интерфейс под любой экран (LABS)
+
+- [x] **Context menus** — right-click on canvas, node, cable and port; long-press on touch.
+      Menus are pure data (`src/ui/lib/menu.ts`), so availability rules are unit-tested and the
+      menu, the palette and the hotkeys all dispatch through one switch.
+- [x] **Responsive + touch** — device traits from `matchMedia` (`useDevice`, `device.ts`): the
+      rail becomes a drawer below 720 px, hit targets grow to 44 px for coarse pointers,
+      pinch-zoom on the canvas, touch-specific hints, reduced motion respected.
+- [x] **Stricter header** — redundant group labels removed; secondary controls move behind the
+      palette on compact screens.
+
 ## v1.4 — Musical depth
 
 - [ ] Pluggable **harmony models** (Markov, functional, ambient drones) behind a strategy

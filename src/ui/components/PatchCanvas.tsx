@@ -1,7 +1,9 @@
 import {
   useCallback,
   useMemo,
+  useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from "react";
@@ -12,8 +14,10 @@ import { boxFromDrag, has, idsInBox, shiftClick, type Selection } from "../lib/s
 import { cablePath, screenToWorld, snapPoint } from "../lib/viewport";
 import { layout, portDash } from "../tokens";
 import { Cable } from "./Cable";
+import { ContextMenu } from "./ContextMenu";
 import { Minimap } from "./Minimap";
 import { NodeView, type PortDirection } from "./NodeView";
+import { canvasMenu, nodeMenu, edgeMenu, portMenu, type MenuRequest } from "../lib/menu";
 
 export interface PatchCanvasProps {
   graph: Graph;
@@ -35,6 +39,16 @@ export interface PatchCanvasProps {
   size: { width: number; height: number };
   /** Recentre the camera on a world-space point. */
   onNavigate: (center: { x: number; y: number }) => void;
+  /** Runs an action id chosen in the context menu (shared with the palette). */
+  onCommand?: (id: string) => void;
+  /** Availability flags for menu items. */
+  menuFlags?: {
+    hasClipboard: boolean;
+    canUndo: boolean;
+    canRedo: boolean;
+  };
+  /** Pointer kind, for hit-target sizing in the menu. */
+  pointer?: "fine" | "coarse";
 }
 
 interface WireDrag {
@@ -73,6 +87,9 @@ export function PatchCanvas({
   onMoveMany,
   size,
   onNavigate,
+  onCommand,
+  menuFlags = { hasClipboard: false, canUndo: false, canRedo: false },
+  pointer = "fine",
 }: PatchCanvasProps) {
   const [wire, setWire] = useState<WireDrag | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(
@@ -264,6 +281,104 @@ export function PatchCanvas({
     [graph.edges, nodeMap, onConnect, onDisconnect, pointerToWorld],
   );
 
+  /* ── context menu ── */
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+
+  /** Resolve what sits under a point and open the menu for it. */
+  const openMenuAt = useCallback(
+    (clientX: number, clientY: number, origin: EventTarget | null) => {
+      const element = origin instanceof HTMLElement ? origin : null;
+      const port = element?.closest<HTMLElement>("[data-port]") ?? null;
+      const nodeId = element?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+      const edgeId =
+        origin instanceof Element
+          ? origin.closest<SVGElement>("[data-edge-id]")?.dataset.edgeId
+          : undefined;
+
+      // Right-clicking (or long-pressing) a node outside the selection selects it
+      // first, so the menu always acts on the thing the user pointed at.
+      if (nodeId && !has(selection, nodeId)) onSelect({ ids: [nodeId], primary: nodeId });
+
+      setMenu({
+        x: clientX,
+        y: clientY,
+        target: port
+          ? { kind: "port", id: port.dataset.index ?? "0", name: "" }
+          : nodeId
+            ? { kind: "node", id: nodeId }
+            : edgeId
+              ? { kind: "edge", id: edgeId }
+              : null,
+      });
+    },
+    [onSelect, selection],
+  );
+
+  const openMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      // The browser's own menu (reload, save image) never applies to a patch surface.
+      event.preventDefault();
+      openMenuAt(event.clientX, event.clientY, event.target);
+    },
+    [openMenuAt],
+  );
+
+  /**
+   * Long-press opens the menu on touch. A `contextmenu` event does fire on
+   * Android but not reliably in iOS Safari (and not at all for a stylus held
+   * still), so the gesture is implemented explicitly: 450 ms without movement,
+   * cancelled by any travel or early release.
+   */
+  const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const clearLongPress = () => {
+    if (longPress.current) {
+      window.clearTimeout(longPress.current.timer);
+      longPress.current = null;
+    }
+  };
+
+  const startLongPress = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === "mouse") return; // right-click covers mice
+      const { clientX, clientY, target } = event;
+      clearLongPress();
+      longPress.current = {
+        x: clientX,
+        y: clientY,
+        timer: window.setTimeout(() => {
+          longPress.current = null;
+          openMenuAt(clientX, clientY, target);
+        }, 450),
+      };
+    },
+    [openMenuAt],
+  );
+
+  const menuItems = useMemo(() => {
+    if (!menu) return [];
+    if (menu.target?.kind === "port") return portMenu({ direction: "in", type: "audio" });
+    if (menu.target?.kind === "edge") {
+      const edgeId = menu.target.id;
+      const edge = graph.edges.find((candidate) => candidate.id === edgeId);
+      const title = (id: string | undefined) => {
+        const node = id ? nodeMap.get(id) : undefined;
+        return node ? SPECS[node.type].title : undefined;
+      };
+      return edgeMenu({ from: title(edge?.from), to: title(edge?.to) });
+    }
+    if (menu.target?.kind === "node") {
+      const node = nodeMap.get(menu.target.id);
+      if (node) {
+        return nodeMenu({
+          node,
+          selectionSize: Math.max(1, selection.ids.length),
+          hasClipboard: menuFlags.hasClipboard,
+        });
+      }
+    }
+    return canvasMenu({ ...menuFlags, nodeCount: graph.nodes.length });
+  }, [menu, nodeMap, selection.ids.length, menuFlags, graph.nodes.length, graph.edges]);
+
   /* ── compatible-port highlighting ── */
   const hotMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -325,6 +440,19 @@ export function PatchCanvas({
         cursor: wire ? "crosshair" : undefined,
       }}
       onPointerDown={handleBackgroundPointerDown}
+      onContextMenu={openMenu}
+      onPointerDownCapture={(event) => {
+        if (event.pointerType === "mouse") return;
+        startLongPress(event);
+      }}
+      onPointerMoveCapture={(event) => {
+        const press = longPress.current;
+        if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) {
+          clearLongPress();
+        }
+      }}
+      onPointerUpCapture={clearLongPress}
+      onPointerCancelCapture={clearLongPress}
     >
       <div
         className="absolute left-0 top-0"
@@ -402,6 +530,16 @@ export function PatchCanvas({
       >
         <Minimap graph={graph} view={view} size={size} onNavigate={onNavigate} />
       </div>
+
+      {menu && onCommand && (
+        <ContextMenu
+          request={menu}
+          items={menuItems}
+          pointer={pointer}
+          onAction={onCommand}
+          onClose={() => setMenu(null)}
+        />
+      )}
 
       <div className="absolute bottom-3 right-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
         <button

@@ -8,6 +8,14 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
   whole app builds into a single ~120 kB (gzip) HTML file.
 - **Deterministic.** Musical randomness runs through a seeded generator, so a patch can be
   replayed exactly.
+- **Context menus everywhere.** Right-click a node, cable, port or the empty canvas — or
+  long-press on a touch screen. Menus are data-driven, keyboard-navigable and share one action
+  dispatcher with the command palette.
+
+- **Adapts to the device.** Wide screens keep the node rail; compact ones fold it into a
+  drawer. Coarse pointers get 44 px hit targets without fatter chrome, the canvas supports
+  pinch-zoom, and hints switch from "wheel" to "pinch" automatically.
+
 - **Developer ergonomics.** `npm run where <node|parameter>` resolves a name to the exact
   spec file and line — the specs are split by category, and a wrong-file edit is silent.
 

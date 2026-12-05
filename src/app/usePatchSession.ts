@@ -242,6 +242,28 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [dispatch],
   );
 
+  /** Centre the camera on the primary selection (context menu "В центр"). */
+  const focusPrimary = useCallback(() => {
+    if (liveSelection.primary) focusNode(liveSelection.primary);
+  }, [focusNode, liveSelection.primary]);
+
+  /**
+   * Detach every cable touching the selection. Removing a node already drops its
+   * edges, so this exists for the "keep the node, cut its wires" case — the one a
+   * context menu is expected to offer.
+   */
+  const disconnectSelection = useCallback(() => {
+    if (liveSelection.ids.length === 0) return;
+    const selected = new Set(liveSelection.ids);
+    const doomed = graph.edges.filter((edge) => selected.has(edge.from) || selected.has(edge.to));
+    if (doomed.length === 0) {
+      setNotice("У выделенных узлов нет связей");
+      return;
+    }
+    for (const edge of doomed) dispatch({ type: "edge/disconnect", id: edge.id });
+    setNotice(`Отсоединено связей ${doomed.length}`);
+  }, [dispatch, graph.edges, liveSelection.ids]);
+
   /** Swap the whole patch (import, share link) and refit the camera. */
   const replaceGraph = useCallback(
     (next: Graph) => {
@@ -382,6 +404,8 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     removeNode,
     connectPorts,
     disconnectEdge,
+    focusPrimary,
+    disconnectSelection,
   };
 }
 

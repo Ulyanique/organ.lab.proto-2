@@ -118,6 +118,18 @@ and looks like a rendering bug. Run `npm run where <тип|подпись>` — 
 line and the owning node. `npm run where` alone lists the catalogue grouped by file. Never
 guess from a filename; "Harmony" lives in `generators.ts`, not in `filter.ts`.
 
+**Every action is reachable without a mouse.** Context menus are data
+(`src/ui/lib/menu.ts`), rendered once by `ContextMenu.tsx`, and dispatched through the same
+`runCommandById` switch as the command palette — never add a second `switch` for a new entry
+point. Right-click, long-press (≥450 ms, cancelled by 8 px of travel) and the palette must all
+reach the same actions.
+
+**Touch is a first-class input, not a media query afterthought.** `useDevice()` reads
+`pointer/hover/prefers-reduced-motion`; `src/ui/lib/device.ts` turns that into hit targets,
+layout bucket and drawer behaviour. Hit targets grow (24 → 44 px) while visual density stays
+put. Anything that needs a wheel or a hover must have a touch equivalent: the canvas has
+pinch-zoom for that reason, and the port legend swaps mouse hints for finger hints.
+
 **Control geometry lives in one place.** Heights in `src/graph/spec.ts` (`SLIDER_H`, `CHOICE_H`,
 `BARS_H`, `CONTROL_GAP`) must equal the rendered boxes in `src/ui/components/controls/*` —
 `tests/ui/layout.test.tsx` fails otherwise. Node bounds feed hit-testing, the minimap and

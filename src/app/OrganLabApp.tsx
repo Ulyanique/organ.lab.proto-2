@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { PRESETS } from "../graph/presets";
+import { railIsDrawer } from "../ui/lib/device";
+import { useDevice } from "../ui/hooks/useDevice";
 import { useHotkeys } from "../ui/hooks/useHotkeys";
 import { Header } from "../ui/components/Header";
 import { NodePalette } from "../ui/components/NodePalette";
@@ -18,7 +20,10 @@ export function OrganLabApp() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const session = usePatchSession(containerRef);
+  const device = useDevice();
+  const railAsDrawer = railIsDrawer(device);
   const { history, viewport, status } = session;
 
   /** Ctrl/Cmd+C — keep the payload in-app and, best-effort, in the OS clipboard. */
@@ -83,12 +88,12 @@ export function OrganLabApp() {
   );
 
   /**
-   * Command palette dispatch: one switch, so the palette itself stays a dumb list
-   * and every action goes through the same session API the keyboard uses.
+   * Action dispatch by id: one switch, so the palette and the context menu stay
+   * dumb lists and every action goes through the session API the keyboard uses.
    */
-  const runCommand = useCallback(
-    (command: Command) => {
-      const [kind, value] = command.id.split(":");
+  const runCommandById = useCallback(
+    (id: string) => {
+      const [kind, value] = id.split(":");
       switch (`${kind}:${value}`) {
         case "patch:export":
           exportCurrentPatch();
@@ -123,6 +128,15 @@ export function OrganLabApp() {
         case "history:redo":
           history.redo();
           return;
+        case "node:focus":
+          session.focusPrimary();
+          return;
+        case "node:disconnect":
+          session.disconnectSelection();
+          return;
+        case "edge:delete":
+          if (value) session.disconnectEdge(value);
+          return;
         default:
           break;
       }
@@ -150,9 +164,17 @@ export function OrganLabApp() {
     ],
   );
 
+  /** Adapter for the palette, which passes a whole `Command`. */
+  const runCommand = useCallback(
+    (command: Command) => runCommandById(command.id),
+    [runCommandById],
+  );
+
   return (
-    <div className="flex h-full flex-col bg-[#08080a] text-[#cfcfd6]">
+    <div className="relative flex h-full flex-col bg-[#08080a] text-[#cfcfd6]">
       <Header
+        compact={device.size === "compact"}
+        onOpenNodes={railAsDrawer ? () => setDrawerOpen(true) : undefined}
         presets={presets}
         activePreset={session.activePreset}
         elapsed={status.elapsed}
@@ -196,7 +218,30 @@ export function OrganLabApp() {
       />
 
       <div className="flex min-h-0 flex-1">
-        <NodePalette onAdd={session.addNode} />
+        {/* Wide screens keep the catalogue as a permanent rail; compact ones fold it
+            into a drawer, because 176 px of a 700 px canvas is the difference
+            between usable and not. */}
+        {!railAsDrawer && <NodePalette onAdd={session.addNode} pointer={device.pointer} />}
+        {railAsDrawer && drawerOpen && (
+          <>
+            <div
+              className="absolute inset-0 z-30 bg-black/50"
+              aria-hidden="true"
+              onClick={() => setDrawerOpen(false)}
+            />
+            <div className="absolute inset-y-0 left-0 z-40 pt-12 pb-7">
+              <NodePalette
+                variant="drawer"
+                pointer={device.pointer}
+                onAdd={(type) => {
+                  session.addNode(type);
+                  setDrawerOpen(false);
+                }}
+                onClose={() => setDrawerOpen(false)}
+              />
+            </div>
+          </>
+        )}
 
         <main className="relative min-w-0 flex-1">
           <PatchCanvas
@@ -216,6 +261,13 @@ export function OrganLabApp() {
             onMoveMany={session.moveNodes}
             size={viewport.boxSize}
             onNavigate={viewport.centerOn}
+            onCommand={runCommandById}
+            pointer={device.pointer}
+            menuFlags={{
+              hasClipboard: session.hasClipboard,
+              canUndo: history.canUndo,
+              canRedo: history.canRedo,
+            }}
           />
           {!session.running && status.elapsed === 0 && (
             <div className="pointer-events-none absolute left-4 top-4 text-[10px] uppercase tracking-[0.25em] text-[#5d5d66]">

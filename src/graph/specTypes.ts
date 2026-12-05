@@ -9,6 +9,14 @@ export type ParamValue = number | number[];
 
 export type PortType = "clock" | "ctx" | "note" | "audio";
 
+/** Human names for port types, shared by the legend and the context menu. */
+export const PORT_TYPE_LABEL: Readonly<Record<PortType, string>> = Object.freeze({
+  clock: "темп",
+  ctx: "лад",
+  note: "ноты",
+  audio: "звук",
+});
+
 export interface PortSpec {
   readonly name: string;
   readonly type: PortType;

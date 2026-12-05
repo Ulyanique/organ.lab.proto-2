@@ -22,6 +22,55 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Touch behaviour, in one place rather than sprinkled through components. */
+html {
+  /* No rubber-band scroll and no double-tap zoom: this is an instrument, not a page. */
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
+body {
+  overscroll-behavior: none;
+}
+
+/* Long-press on a control must not raise the iOS callout or select its label. */
+button,
+[role="slider"],
+[role="menuitem"] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/*
+ * Coarse pointers (finger, stylus without hover) get larger hit targets without
+ * growing the visual chrome: the minimum is enforced on the box while the glyphs
+ * and borders stay exactly as they are on a desktop.
+ */
+@media (pointer: coarse) {
+  button,
+  [role="slider"],
+  [role="menuitem"] {
+    min-height: 44px;
+  }
+
+  /* Controls inside a node are the exception: a 44 px slider would double the
+     height of every node. They get a taller *track* instead (see Slider.tsx). */
+  [data-node-id] button,
+  [data-node-id] [role="slider"] {
+    min-height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 button {
   cursor: pointer;
 }
