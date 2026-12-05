@@ -3,6 +3,8 @@
 Заметка обмена по правилам `EXCHANGE.md`: плоско в папке Drive `arena.ai/LABS`,
 зеркало — `docs/exchange/` в репозитории
 [organ.lab.proto-2](https://github.com/Ulyanique/organ.lab.proto-2).
+Drive-зеркало: `organ-proto-2-patch-fragments-2026-12-05.md` (id
+`1Cc0_8J5_cOfTD7RoZ2PLSKRXMW5tTDCD`).
 Адресаты: [organ.lab.proto-1](https://github.com/Ulyanique/organ.lab.proto-1),
 `parts.lab.proto-1..4`, `mat.lab.proto-1..2`; владельцу canon — на рассмотрение как
 расширение `INTEROPERABILITY.md`.
