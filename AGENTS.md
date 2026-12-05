@@ -78,8 +78,14 @@ src/
   app/
     usePatchSession.ts  # THE stateful boundary (graph + engine + storage)
     OrganLabApp.tsx     # composition root
+docs/
+  README.md             # documentation index — tested against the files on disk
+  labs.md               # LABS agreement as a local projection
+  adr/                  # decision records
+  exchange/             # mirrors of LABS exchange notes (<project>-<topic>-<date>.md)
+  ci/                   # why CI lives outside .github/workflows/
 tests/
-  core/ graph/ audio/ ui/ app/
+  core/ graph/ audio/ ui/ app/ docs/
   fakes/audioContext.ts # hand-rolled Web Audio fake
 ```
 
@@ -103,6 +109,12 @@ uses — do not hard-code pixel sizes elsewhere.
 The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESETS` and
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
+
+**Documentation is part of the build.** `docs/README.md` is the index; it is verified by
+`tests/docs/docs-index.test.ts`, which fails when a document is missing from the index, when
+a relative link dangles, or when an exchange note breaks the LABS naming
+`<project>-<topic>-<date>.md` (date **at the end**). Add a note → add a row to the index in
+the same commit. Rename a note → fix the cross-references, the test will list them.
 
 **Share links compress synchronously.** `src/graph/lz.ts` is a hand-written LZSS +
 base64url codec, not `CompressionStream`, because a link is parsed inside `useState`
@@ -244,7 +256,8 @@ A change is done when:
 - [ ] `npm run verify` passes (typecheck, lint, coverage gate).
 - [ ] New behaviour has tests; existing tests still pass.
 - [ ] A changeset exists for user-facing changes.
-- [ ] Docs (`README.md`, `ROADMAP.md`) are updated if the public surface changed.
+- [ ] Docs (`README.md`, `ROADMAP.md`) are updated if the public surface changed; new
+      documents are added to `docs/README.md`.
 - [ ] No new `any`, no upward imports, no duplicated layout constants.
 - [ ] Shared mechanics were checked against LABS first; anything reusable is reported
       back as a contribution (§13).

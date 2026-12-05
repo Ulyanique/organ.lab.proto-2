@@ -13,6 +13,12 @@ are generated from those changesets.
 
 ### Added
 
+- **`docs/README.md` — the documentation index**, and it is enforced: a new test
+  (`tests/docs/docs-index.test.ts`) fails when a document is missing from the index, when a
+  relative link dangles anywhere under `docs/`, or when an exchange note violates the LABS
+  naming rule. Exchange notes were also **renamed to the canonical
+  `<project>-<topic>-<date>.md`** — they had the date first, so they disagreed with
+  `EXCHANGE.md` and with the Drive copies.
 - **Compressed share links** (`src/graph/lz.ts`). The `#patch=` fragment now carries a
   `lz:` token instead of percent-encoded JSON: byte-level LZSS (4 KB window, 12-bit
   offset + 4-bit length, 8 tokens per flag byte) over UTF-8 JSON, base64url-encoded. The
@@ -38,7 +44,7 @@ are generated from those changesets.
   marker, are zod-validated and rejected wholesale when foreign — so a fragment can also be
   carried between tabs through the system clipboard without trusting arbitrary text. The
   browser boundary stays in `src/app/patchTransfer.ts`. The payload contract is
-  [proposed to the ecosystem](./docs/exchange/2026-12-05-organ-proto-2-patch-fragments.md)
+  [proposed to the ecosystem](./docs/exchange/organ.lab.proto-2-patch-fragments-2026-12-05.md)
   as the "patch fragment" section of `INTEROPERABILITY.md`.
 - **Command palette** (`Ctrl/Cmd+K`, `src/ui/components/CommandPalette.tsx`) with a pure,
   independently tested model in `src/ui/lib/commands.ts`: 11 node types, 3 presets, the
@@ -69,7 +75,7 @@ are generated from those changesets.
   [`docs/labs.md`](./docs/labs.md) (adoption plan, contributions, honest per-profile
   status), [`docs/adr/0004-labs-ecosystem.md`](./docs/adr/0004-labs-ecosystem.md)
   (decision record) and the first exchange note
-  [`docs/exchange/2026-12-05-organ-proto-2-labs-onboarding.md`](./docs/exchange/2026-12-05-organ-proto-2-labs-onboarding.md),
+  [`docs/exchange/organ.lab.proto-2-labs-onboarding-2026-12-05.md`](./docs/exchange/organ.lab.proto-2-labs-onboarding-2026-12-05.md),
   mirrored into the Drive canon `arena.ai/LABS`.
 - **Experience exchange with `organ.lab.proto-1`** and a reuse-first policy for shared
   mechanics (RNG contract, patch exchange, UI tokens, export, visual checks); ecosystem

@@ -6,8 +6,9 @@ binding contract for code, tests and change management is [`AGENTS.md`](./AGENTS
 ## Before you start
 
 1. **Read the contract.** [`AGENTS.md`](./AGENTS.md) — layers, golden rules, testing
-   policy, definition of done. [`docs/labs.md`](./docs/labs.md) — the LABS ecosystem
-   rules (reuse before you invent, exchange what you learn).
+   policy, definition of done. [`docs/README.md`](./docs/README.md) — the map of all
+   documents. [`docs/labs.md`](./docs/labs.md) — the LABS ecosystem rules (reuse before
+   you invent, exchange what you learn).
 2. **Check the ecosystem first.** Shared mechanics (RNG contract, patch exchange, UI
    tokens, export, visual checks) are looked up in LABS and in
    [`organ.lab.proto-1`](https://github.com/Ulyanique/organ.lab.proto-1) before anything
