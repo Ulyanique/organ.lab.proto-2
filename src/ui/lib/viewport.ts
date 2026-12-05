@@ -87,3 +87,16 @@ export function cablePath(from: { x: number; y: number }, to: { x: number; y: nu
   const dx = Math.max(50, Math.abs(to.x - from.x) * 0.5);
   return `M${from.x} ${from.y} C${from.x + dx} ${from.y} ${to.x - dx} ${to.y} ${to.x} ${to.y}`;
 }
+
+/** Grid step in world units; nodes snap to multiples of it while dragging. */
+export const SNAP_STEP = 8;
+
+/** Snap a single coordinate to the nearest grid line. */
+export function snap(value: number, step: number = SNAP_STEP): number {
+  return Math.round(value / step) * step;
+}
+
+/** Snap a world point. */
+export function snapPoint(point: { x: number; y: number }, step: number = SNAP_STEP) {
+  return { x: snap(point.x, step), y: snap(point.y, step) };
+}

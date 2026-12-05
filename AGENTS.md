@@ -99,6 +99,10 @@ tests/
 `src/graph/spec.ts` exports `SPECS` and the layout constants that the node renderer
 uses — do not hard-code pixel sizes elsewhere.
 
+The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESETS` and
+`nodes`, so a new node type or preset appears there with no extra registry. Keep new
+command sources in that pure module, not in the React component.
+
 ---
 
 ## 5. How to add a parameter control
@@ -200,6 +204,10 @@ the PR description.
 - Selection semantics live in `src/ui/lib/selection.ts` (pure); the canvas only maps
   pointer events onto it. Bulk edits go through `node/moveMany` / `node/removeMany` so a
   gesture produces exactly one undo entry.
+- The command palette follows the ARIA combobox + listbox pattern: the input owns
+  `aria-expanded` / `aria-activedescendant`, options are `role="option"` with stable ids,
+  and the index is clamped during render instead of being reset in an effect.
+  `scrollIntoView` is absent in jsdom — guard it, do not mock the whole element.
 - Focus outlines are never removed without a visible replacement.
 - Global hotkeys ignore inputs/textareas and `contentEditable` targets.
 

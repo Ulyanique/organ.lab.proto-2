@@ -1,17 +1,20 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { PRESETS } from "../graph/presets";
 import { useHotkeys } from "../ui/hooks/useHotkeys";
 import { Header } from "../ui/components/Header";
 import { NodePalette } from "../ui/components/NodePalette";
 import { PatchCanvas } from "../ui/components/PatchCanvas";
+import { CommandPalette } from "../ui/components/CommandPalette";
 import { PatchTransferBar } from "../ui/components/PatchTransferBar";
 import { StatusBar } from "../ui/components/StatusBar";
+import type { Command } from "../ui/lib/commands";
 import { copyShareLink, exportPatch, importPatchFile } from "./patchTransfer";
 import { usePatchSession } from "./usePatchSession";
 
 /** Root screen: composes the session hook with presentation-only components. */
 export function OrganLabApp() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const session = usePatchSession(containerRef);
   const { history, viewport, status } = session;
 
@@ -21,6 +24,7 @@ export function OrganLabApp() {
       onUndo: history.undo,
       onRedo: history.redo,
       onFit: () => viewport.fit(),
+      onPalette: () => setPaletteOpen(true),
       onDelete: session.removeSelection,
       onSelectAll: session.selectAll,
       onNudge: session.nudgeSelection,
@@ -54,6 +58,57 @@ export function OrganLabApp() {
       );
     },
     [session],
+  );
+
+  /**
+   * Command palette dispatch: one switch, so the palette itself stays a dumb list
+   * and every action goes through the same session API the keyboard uses.
+   */
+  const runCommand = useCallback(
+    (command: Command) => {
+      const [kind, value] = command.id.split(":");
+      switch (`${kind}:${value}`) {
+        case "patch:export":
+          exportCurrentPatch();
+          return;
+        case "patch:share":
+          void shareCurrentPatch();
+          return;
+        case "patch:import":
+          document.querySelector<HTMLInputElement>('input[aria-label="Файл патча"]')?.click();
+          return;
+        case "view:fit":
+          viewport.fit();
+          return;
+        case "selection:all":
+          session.selectAll();
+          return;
+        case "selection:delete":
+          session.removeSelection();
+          return;
+        case "history:undo":
+          history.undo();
+          return;
+        case "history:redo":
+          history.redo();
+          return;
+        default:
+          break;
+      }
+      if (kind === "preset" && value) {
+        session.selectPreset(value);
+        return;
+      }
+      // `node-add:<type>` inserts a node, `node-focus:<id>` centres the camera on one.
+      if (kind === "node-add" && value) {
+        session.addNode(value as Parameters<typeof session.addNode>[0]);
+        return;
+      }
+      if (kind === "node-focus" && value) {
+        session.focusNode(value);
+      }
+    },
+    [exportCurrentPatch, history, session, shareCurrentPatch, viewport],
   );
 
   return (
@@ -104,6 +159,16 @@ export function OrganLabApp() {
           )}
         </main>
       </div>
+
+      {paletteOpen && (
+        <CommandPalette
+          nodes={session.graph.nodes}
+          presets={presets}
+          hasSelection={session.selection.ids.length > 0}
+          onClose={() => setPaletteOpen(false)}
+          onRun={runCommand}
+        />
+      )}
 
       <StatusBar
         running={session.running}

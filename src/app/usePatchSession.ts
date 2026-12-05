@@ -9,6 +9,7 @@ import type { ImportOutcome } from "../graph/interchange";
 import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
 import { EMPTY_SELECTION, prune, type Selection } from "../ui/lib/selection";
+import { snapPoint } from "../ui/lib/viewport";
 import { useEngineStatus } from "../ui/hooks/useEngineStatus";
 import { usePatchHistory } from "../ui/hooks/usePatchHistory";
 import { useViewport } from "../ui/hooks/useViewport";
@@ -91,12 +92,8 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
         y: (height / 2 - viewport.view.y) / viewport.view.z,
       };
       const jitter = (graph.nodes.length % 5) * 18;
-      dispatch({
-        type: "node/addAt",
-        nodeType: type,
-        x: Math.round(center.x - 100 + jitter),
-        y: Math.round(center.y - 80 + jitter),
-      });
+      const placed = snapPoint({ x: center.x - 100 + jitter, y: center.y - 80 + jitter });
+      dispatch({ type: "node/addAt", nodeType: type, x: placed.x, y: placed.y });
       setActivePreset(null);
     },
     [dispatch, graph.nodes.length, viewport],
@@ -135,6 +132,17 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     setSelection(EMPTY_SELECTION);
     setActivePreset(null);
   }, [dispatch, liveSelection.ids]);
+
+  /** Select one node and centre the camera on it (command palette). */
+  const focusNode = useCallback(
+    (id: string) => {
+      const node = graph.nodes.find((candidate) => candidate.id === id);
+      if (!node) return;
+      setSelection({ ids: [id], primary: id });
+      viewport.centerOn({ x: node.x + 90, y: node.y + 60 });
+    },
+    [graph.nodes, viewport],
+  );
 
   const selectAll = useCallback(
     () =>
@@ -200,6 +208,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     nudgeSelection,
     removeSelection,
     selectAll,
+    focusNode,
     notice,
     flashNotice,
     replaceGraph,

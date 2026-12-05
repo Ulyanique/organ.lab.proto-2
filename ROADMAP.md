@@ -31,8 +31,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       group drag, arrow-key nudge, Delete, Ctrl+A; every gesture is one undo step.
 - [x] **Minimap** for large patches — click/drag to recentre the camera.
 - [ ] **Node copy/paste and duplication** with parameter-preserving clones.
-- [ ] **Collision-light snapping grid** (nudge is done).
-- [ ] **Command palette** (add node, jump to node, load preset).
+- [x] **Collision-light snapping grid** — every drag and every palette-placed node lands on
+      an 8 px grid (`SNAP_STEP`, `snapPoint` in `src/ui/lib/viewport.ts`), anchored on the
+      grabbed node so a group keeps its internal offsets.
+- [x] **Command palette** (`Ctrl/Cmd+K`) — add a node, jump to an existing one, load a
+      preset, run patch/view/selection actions; scored fuzzy search over Cyrillic and
+      Latin ids, arrow-key navigation, `Enter` to run (`src/ui/lib/commands.ts`).
 
 ## v1.2 — Patch interchange
 

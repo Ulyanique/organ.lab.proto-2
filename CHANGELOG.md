@@ -13,6 +13,16 @@ are generated from those changesets.
 
 ### Added
 
+- **Command palette** (`Ctrl/Cmd+K`, `src/ui/components/CommandPalette.tsx`) with a pure,
+  independently tested model in `src/ui/lib/commands.ts`: 11 node types, 3 presets, the
+  patch interchange actions, camera/selection/history actions and one «Перейти» entry per
+  node already in the patch. Search is accent-, case- and layout-tolerant (Cyrillic and
+  Latin ids, ё→е, subsequence fallback), ranked prefix → word-prefix → substring →
+  subsequence; implements the ARIA combobox + listbox pattern (no focus trap needed, the
+  input is the only focusable control).
+- **Grid snapping** — `SNAP_STEP = 8`, `snap()` / `snapPoint()` in
+  `src/ui/lib/viewport.ts`; node drags are anchored on the grabbed node so a multi-node
+  drag keeps relative offsets, and palette-placed nodes land on the grid.
 - **Multi-selection on the canvas** — click / shift-click / marquee (`Shift`+drag or a
   plain click-drag on the empty canvas), group dragging, arrow-key nudging
   (`Shift` = 24 px) and bulk delete (`Delete`, `Ctrl/Cmd+A`). Each gesture lands as a

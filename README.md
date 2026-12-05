@@ -51,6 +51,11 @@ npm run dev        # http://localhost:5173
 - **Click a node** to select it, **Shift+click** to extend, **Shift+drag** on empty canvas to
   marquee-select, **Ctrl/Cmd+A** to select all. **↑↓←→** nudges the selection (Shift = 24 px),
   **Delete** removes it — each gesture is one undo step.
+- **Ctrl/Cmd+K** — command palette: type to filter nodes, presets and actions, `↑↓` to
+  move, `Enter` to run, `Esc` to close. «Добавить: …» inserts a node, «Перейти: …» selects
+  an existing one and centres the camera on it.
+- **Nodes snap to an 8 px grid** while dragging (and when placed from the palette), so the
+  patch stays tidy without fiddling.
 - **Миникарта** — bottom-left overview: click or drag inside it to recentre the camera.
 - Port shapes encode the signal: `◇` tempo, `□` key/harmony context, `●` notes, `○` audio.
 - **Double-click a slider** to reset it to its default.

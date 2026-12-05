@@ -12,6 +12,8 @@ export interface HotkeyMap {
   onSelectAll?: () => void;
   /** Arrow keys: nudge the selection by a world-space delta. */
   onNudge?: (dx: number, dy: number) => void;
+  /** Ctrl/Cmd+K: open the command palette. */
+  onPalette?: () => void;
 }
 
 const NUDGE_STEP = 4;
@@ -55,6 +57,11 @@ export function useHotkeys(handlers: HotkeyMap): void {
       }
       if (event.key.toLowerCase() === "f" && !mod) {
         handlers.onFit?.();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        handlers.onPalette?.();
         return;
       }
       if (mod && event.key.toLowerCase() === "a") {

@@ -7,6 +7,8 @@ import {
   fitView,
   graphBounds,
   screenToWorld,
+  snap,
+  snapPoint,
   worldToScreen,
   zoomAt,
 } from "../../src/ui/lib/viewport";
@@ -77,5 +79,21 @@ describe("cablePath", () => {
     const d = cablePath({ x: 0, y: 0 }, { x: 100, y: 50 });
     expect(d.startsWith("M0 0 C")).toBe(true);
     expect(d.endsWith("100 50")).toBe(true);
+  });
+});
+
+describe("snapping", () => {
+  it("snaps coordinates to the nearest grid line", () => {
+    expect(snap(0)).toBe(0);
+    expect(snap(3)).toBe(0);
+    expect(snap(5)).toBe(8);
+    expect(snap(12)).toBe(16);
+    expect(snap(-9)).toBe(-8);
+    expect(snap(7, 4)).toBe(8);
+  });
+
+  it("snaps both axes of a point", () => {
+    expect(snapPoint({ x: 5, y: 19 })).toEqual({ x: 8, y: 16 });
+    expect(snapPoint({ x: 1, y: 1 }, 2)).toEqual({ x: 2, y: 2 });
   });
 });

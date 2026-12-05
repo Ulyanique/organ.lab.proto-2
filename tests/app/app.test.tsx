@@ -293,4 +293,122 @@ describe("OrganLabApp", () => {
       expect(selectedEls().length).toBe(0);
     });
   });
+
+  describe("command palette", () => {
+    const openPalette = () => {
+      act(() => {
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      });
+      return screen.getByRole("dialog", { name: "Команды" });
+    };
+
+    it("opens with Ctrl+K and lists commands", async () => {
+      render(<OrganLabApp />);
+      const dialog = openPalette();
+      expect(dialog).toBeInTheDocument();
+      const input = screen.getByRole("combobox", { name: "Поиск команды" });
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(screen.getAllByRole("option").length).toBeGreaterThan(10);
+    });
+
+    it("filters as the user types and runs the first match with Enter", async () => {
+      render(<OrganLabApp />);
+      openPalette();
+      const input = screen.getByRole("combobox", { name: "Поиск команды" });
+      const before = screen.getAllByText(/Узлов \d+/)[0].textContent;
+
+      await userEvent.type(input, "добавить хорал");
+      expect(screen.getAllByRole("option")[0]).toHaveTextContent("Добавить: Хорал");
+
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      const after = Number(/Узлов (\d+)/.exec(screen.getAllByText(/Узлов \d+/)[0].textContent)![1]);
+      expect(after).toBe(Number(/Узлов (\d+)/.exec(before)![1]) + 1);
+    });
+
+    it("moves the highlight with the arrow keys and clamps at the edges", async () => {
+      render(<OrganLabApp />);
+      openPalette();
+      const input = screen.getByRole("combobox", { name: "Поиск команды" });
+      const options = () => screen.getAllByRole("option");
+
+      expect(options()[0]).toHaveAttribute("aria-selected", "true");
+      await userEvent.keyboard("{ArrowUp}");
+      expect(options()[0]).toHaveAttribute("aria-selected", "true");
+      await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+      expect(options()[2]).toHaveAttribute("aria-selected", "true");
+      expect(input).toHaveAttribute("aria-activedescendant", options()[2]!.id);
+    });
+
+    it("switches preset from the palette", async () => {
+      render(<OrganLabApp />);
+      openPalette();
+      await userEvent.type(screen.getByRole("combobox", { name: "Поиск команды" }), "бездна");
+      await userEvent.keyboard("{Enter}");
+      const pressed = screen
+        .getAllByRole("button", { name: "Бездна" })
+        .find((button) => button.getAttribute("aria-pressed") === "true");
+      await waitFor(() => expect(pressed).toBeDefined());
+    });
+
+    it("jumps to an existing node instead of adding a duplicate", async () => {
+      render(<OrganLabApp />);
+      const countNodes = () =>
+        Number(/Узлов (\d+)/.exec(screen.getByText(/Узлов \d+/).textContent)![1]);
+      const before = countNodes();
+
+      openPalette();
+      await userEvent.type(screen.getByRole("combobox", { name: "Поиск команды" }), "темп");
+      await userEvent.keyboard("{Enter}");
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(countNodes()).toBe(before);
+      expect(screen.getByText(/Выбрано 1/)).toBeInTheDocument();
+    });
+
+    it("closes on Escape and on backdrop click", async () => {
+      render(<OrganLabApp />);
+      openPalette();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+      openPalette();
+      await userEvent.click(screen.getByRole("button", { name: "Закрыть палитру" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    });
+
+    it("shows an empty state for a query with no matches", async () => {
+      render(<OrganLabApp />);
+      openPalette();
+      await userEvent.type(screen.getByRole("combobox", { name: "Поиск команды" }), "zzzz");
+      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      expect(screen.getByText("Ничего не найдено")).toBeInTheDocument();
+    });
+
+    it("runs select-all and delete commands", async () => {
+      render(<OrganLabApp />);
+      openPalette();
+      await userEvent.type(screen.getByRole("combobox", { name: "Поиск команды" }), "выделить все");
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(screen.getByText(/Выбрано \d+/)).toBeInTheDocument());
+
+      openPalette();
+      await userEvent.type(screen.getByRole("combobox", { name: "Поиск команды" }), "удалить");
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(screen.getByText(/Узлов 0/)).toBeInTheDocument());
+    });
+
+    it("drops a dragged node onto the grid", async () => {
+      render(<OrganLabApp />);
+      const node = document.querySelector<HTMLElement>("[data-node-id]")!;
+      const header = node.firstElementChild as HTMLElement;
+      fireEvent.pointerDown(header, { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 33, clientY: 33 });
+      fireEvent.pointerUp(window, { clientX: 33, clientY: 33 });
+
+      const moved = document.querySelector<HTMLElement>(`[data-node-id="${node.dataset.nodeId}"]`)!;
+      expect(Number(moved.style.left.replace("px", "")) % 8).toBe(0);
+      expect(Number(moved.style.top.replace("px", "")) % 8).toBe(0);
+    });
+  });
 });

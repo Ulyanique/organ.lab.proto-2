@@ -9,7 +9,7 @@ import { SPECS, nodeHeight, portY, type Params, type PortType } from "../../grap
 import { checkConnection } from "../../graph/queries";
 import type { Graph, NodeData, PortRef, View } from "../../graph/types";
 import { boxFromDrag, has, idsInBox, shiftClick, type Selection } from "../lib/selection";
-import { cablePath, screenToWorld } from "../lib/viewport";
+import { cablePath, screenToWorld, snapPoint } from "../lib/viewport";
 import { layout, portDash } from "../tokens";
 import { Cable } from "./Cable";
 import { Minimap } from "./Minimap";
@@ -187,10 +187,16 @@ export function PatchCanvas({
         const dy = (moveEvent.clientY - originY) / zoom;
         if (!moved && Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
         moved = true;
+        // Snapping is anchored to the grabbed node so a group keeps its internal
+        // offsets while the whole selection aligns to the grid.
+        const anchorStart = starts.get(node.id) ?? { x: node.x, y: node.y };
+        const anchor = snapPoint({ x: anchorStart.x + dx, y: anchorStart.y + dy });
+        const snapDx = anchor.x - anchorStart.x;
+        const snapDy = anchor.y - anchorStart.y;
         const moves = [...starts.entries()].map(([id, start]) => ({
           id,
-          x: start.x + dx,
-          y: start.y + dy,
+          x: start.x + snapDx,
+          y: start.y + snapDy,
         }));
         if (moves.length === 1 && moves[0]) onMove(moves[0].id, moves[0].x, moves[0].y);
         else onMoveMany(moves);
