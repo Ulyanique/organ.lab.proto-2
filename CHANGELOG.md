@@ -39,6 +39,12 @@ are generated from those changesets.
 - **Velocity no longer sets a pipe's loudness.** It shapes the chiff only: a firmer keypress opens
   the pallet faster. The sustained level is flattened to a 1.56× spread instead of the 5× a
   velocity-linear design would give. Presets carry their own swell and wind settings.
+- **Pluggable harmony models.** The Harmony node gains a `Модель` choice: «Марковская цепь»
+  (default), «Функциональная» (тоника / субдоминанта / доминанта с каденциями) и «Дрон»
+  (долгий тонический или доминантовый педаль). The generator loop stays in `HarmonyUnit`;
+  the next chord is chosen by a `HarmonyModel` strategy (`src/audio/generators/harmonyModels.ts`),
+  so new models can be added without touching the engine. Every model is deterministic for a
+  fixed seed.
 - **Historical temperaments.** Five tunings — 12-TET, Werckmeister III, Kirnberger III, 5-limit
   just and Pythagorean — selectable per organ node (`Строй`). The tables are the published ones,
   verified in `tests/core/temperament.test.ts`, and the difference is measurable: Kirnberger

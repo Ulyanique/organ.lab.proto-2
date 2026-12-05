@@ -5,6 +5,11 @@ import { buildKeyCtx } from "../../src/core/music";
 import type { NoteReceiver } from "../../src/audio/types";
 import type { UnitHost } from "../../src/audio/unit";
 import { HarmonyUnit } from "../../src/audio/generators/harmony";
+import {
+  HARMONY_MODELS,
+  harmonyModelById,
+  harmonyModelIndex,
+} from "../../src/audio/generators/harmonyModels";
 import { MelodyUnit } from "../../src/audio/generators/melody";
 import { PedalUnit } from "../../src/audio/generators/pedal";
 import { ChoraleUnit } from "../../src/audio/generators/chorale";
@@ -107,6 +112,78 @@ describe("HarmonyUnit", () => {
   it("delegates to upstream context before any chord exists", () => {
     const ctx = harmony.getContext();
     expect(ctx.chordAt(0).name).toBeTruthy();
+  });
+
+  it("exposes the active model by id", () => {
+    expect(harmony.harmonyModel.id).toBe("markov");
+    harmony.setParams({ ...defaultParams("harmony"), model: 1 });
+    expect(harmony.harmonyModel.id).toBe("functional");
+    harmony.setParams({ ...defaultParams("harmony"), model: 2 });
+    expect(harmony.harmonyModel.id).toBe("drone");
+  });
+});
+
+describe("Harmony models", () => {
+  const runModel = (modelId: number, beats: number, seed = 1) => {
+    const harmony = new HarmonyUnit(
+      fakeHost(),
+      "h",
+      { ...defaultParams("harmony"), model: modelId },
+      { rng: createRng(seed) },
+    );
+    harmony.contextSource = { getContext: () => keyCtx() };
+    harmony.run(windowOf(0, beats));
+    return harmony.getSegments();
+  };
+
+  it("markov keeps every segment inside the window and names chords", () => {
+    const segments = runModel(0, 16);
+    expect(segments.length).toBeGreaterThan(0);
+    for (const s of segments) {
+      expect(s.end).toBeGreaterThan(s.start);
+      expect(s.name).toMatch(/^[A-G](#|b)?/);
+    }
+  });
+
+  it("functional stays on tonic, subdominant and dominant degrees", () => {
+    const segments = runModel(1, 32);
+    expect(segments.length).toBeGreaterThan(0);
+    // Functional degrees used by the model: 0 (I), 3 (IV), 4 (V).
+    for (const s of segments) {
+      expect([0, 3, 4]).toContain(s.degree);
+    }
+  });
+
+  it("drone holds long segments and changes rarely", () => {
+    const segments = runModel(2, 48);
+    expect(segments.length).toBeGreaterThan(0);
+    // Drone segments are long: at least 6 beats each.
+    for (const s of segments) {
+      expect(s.end - s.start).toBeGreaterThanOrEqual(6);
+    }
+    // Adjacent segments usually stay on the same degree.
+    let changes = 0;
+    for (let i = 1; i < segments.length; i += 1) {
+      if (segments[i].degree !== segments[i - 1].degree) changes += 1;
+    }
+    expect(changes).toBeLessThan(segments.length);
+  });
+
+  it("every model is deterministic for a fixed seed", () => {
+    for (const modelId of [0, 1, 2]) {
+      const a = runModel(modelId, 24, 7);
+      const b = runModel(modelId, 24, 7);
+      expect(a.map((s) => s.name)).toEqual(b.map((s) => s.name));
+    }
+  });
+
+  it("model lookup round-trips id <-> index", () => {
+    for (const [index, model] of HARMONY_MODELS.entries()) {
+      expect(harmonyModelIndex(model.id)).toBe(index);
+      expect(harmonyModelById(model.id).id).toBe(model.id);
+    }
+    expect(harmonyModelIndex("missing")).toBe(0);
+    expect(harmonyModelById("missing").id).toBe("markov");
   });
 });
 

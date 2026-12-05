@@ -118,8 +118,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       чифф-цепочку; пул голосов не расширялся — неактивные регистры просто мутятся (gain → 0),
       так что переключение копулы — чистая гайн-автоматизация без аллокаций на аудио-пути.
 
-- [ ] Pluggable **harmony models** (Markov, functional, ambient drones) behind a strategy
-      interface.
+- [x] Pluggable **harmony models** (Markov, functional, ambient drones) behind a strategy
+      interface. `HarmonyUnit` owns the engine loop; `nextChord` is delegated to a
+      `HarmonyModel` strategy (`src/audio/generators/harmonyModels.ts`). Three models ship:
+      Markov chain, functional (tonic/subdominant/dominant with cadences) and drone
+      (long-held tonic or dominant pedal). Model is a choice parameter on the Harmony node,
+      deterministic for a fixed seed.
 - [ ] **Scale library** expansion + microtonal tuning tables.
 - [ ] **Arpeggiator** and **counterpoint** generators.
 - [ ] **Per-voice mix** inside the organ unit (per-division drawbars).

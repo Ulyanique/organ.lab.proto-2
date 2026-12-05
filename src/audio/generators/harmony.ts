@@ -1,21 +1,11 @@
-import { chordName, degToSemi, type Chord, type MusicCtx, type Win } from "../../core/music";
+import { chordName, type Chord, type MusicCtx, type Win } from "../../core/music";
 import { clamp } from "../../core/math";
 import { globalRng, type Rng } from "../../core/random";
 import type { ContextSource } from "../types";
 import type { UnitHost } from "../unit";
 import type { Params } from "../../graph/specTypes";
 import { Generator } from "./generator";
-
-/** Markov chain of tonic-relative scale degrees (row = from, column = to). */
-const TRANSITIONS: readonly (readonly number[])[] = [
-  [0.0, 1.2, 1.5, 3.0, 2.5, 3.0, 2.0],
-  [4.0, 0.0, 0.5, 1.0, 1.5, 1.0, 1.0],
-  [2.0, 0.5, 0.0, 2.0, 1.5, 3.0, 2.0],
-  [3.0, 1.0, 1.0, 0.0, 3.0, 2.0, 1.5],
-  [4.0, 1.0, 1.0, 1.5, 0.0, 3.0, 1.0],
-  [2.5, 1.0, 2.0, 2.0, 3.0, 0.0, 3.0],
-  [3.0, 0.7, 2.0, 2.0, 2.5, 2.0, 0.0],
-];
+import { harmonyModelByIndex, type HarmonyModel, type HarmonyOpts } from "./harmonyModels";
 
 const MAX_AHEAD_BEATS = 1;
 const SEGMENT_KEEP_BEHIND = 8;
@@ -25,18 +15,28 @@ export interface HarmonyDeps {
 }
 
 /**
- * Wandering harmony generator.
+ * Harmony generator with a pluggable model behind it.
  *
- * Walks a first-order Markov chain over scale degrees and decides, per
- * segment, whether to voice a triad, an open fifth or a tension chord.
+ * The engine loop (segment bookkeeping, look-ahead trimming, pulse
+ * emissions) stays in `HarmonyUnit`; the choice of the next chord is
+ * delegated to a `HarmonyModel` strategy — Markov chain, functional
+ * harmony or a static drone.
  */
 export class HarmonyUnit extends Generator implements ContextSource {
   private segments: Chord[] = [];
+  private model: HarmonyModel;
   private readonly rng: Rng;
 
   constructor(host: UnitHost, id: string, params: Params, deps: HarmonyDeps = {}) {
     super(host, id, params);
     this.rng = deps.rng ?? globalRng;
+    this.model = harmonyModelByIndex(this.num("model"));
+  }
+
+  protected override onParams(): void {
+    super.onParams();
+    const next = harmonyModelByIndex(this.num("model"));
+    if (next.id !== this.model.id) this.model = next;
   }
 
   override reset(): void {
@@ -66,6 +66,11 @@ export class HarmonyUnit extends Generator implements ContextSource {
     return this.segments[0] ?? upstream.chordAt(beat);
   }
 
+  /** The model currently in use, exposed for tests and telemetry. */
+  get harmonyModel(): HarmonyModel {
+    return this.model;
+  }
+
   run(win: Win): void {
     const upstream = this.upstream() ?? fallbackCtx;
     if (this.segments.length > 0 && this.lastEnd() < win.b0) this.segments = [];
@@ -74,7 +79,7 @@ export class HarmonyUnit extends Generator implements ContextSource {
     let guard = 0;
     while (end < win.b1 + MAX_AHEAD_BEATS && guard++ < 16) {
       const previousDegree = this.segments.length > 0 ? this.lastDegree() : -1;
-      const chord = this.makeChord(end, previousDegree, upstream);
+      const chord = this.model.nextChord(end, previousDegree, upstream, this.rng, this.opts());
       this.segments.push(chord);
       end = chord.end;
       const time = this.timeOf(win, chord.start);
@@ -95,55 +100,13 @@ export class HarmonyUnit extends Generator implements ContextSource {
     return this.segments[this.segments.length - 1].degree;
   }
 
-  private nextDegree(previous: number, wander: number): number {
-    if (previous < 0) return 0;
-    const weights = TRANSITIONS[previous].map(
-      (weight, to) => [to, weight * (to === 0 ? 1 + (1 - wander) * 3 : 1)] as const,
-    );
-    return this.rng.weighted(weights.filter(([, weight]) => weight > 0));
-  }
-
-  private makeChord(start: number, previousDegree: number, upstream: MusicCtx): Chord {
-    const wander = clamp(this.num("wander"), 0, 1);
-    const tension = clamp(this.num("tension"), 0, 1);
-    const open = clamp(this.num("open"), 0, 1);
-    const length = clamp(this.num("length"), 4, 24);
-
-    const degree = this.nextDegree(previousDegree, wander);
-    const semi = (d: number) => degToSemi(upstream.scale, d);
-    const roll = this.rng.next();
-
-    let semis: number[];
-    if (roll < open) {
-      semis = [semi(degree), semi(degree + 4), semi(degree) + 12];
-    } else {
-      const degrees = [degree, degree + 2, degree + 4];
-      if (roll < open + tension * 0.45) {
-        const variant = this.rng.next();
-        if (variant < 0.35) degrees.splice(1, 1, degree + 1);
-        else if (variant < 0.6) degrees.splice(1, 1, degree + 3);
-        else degrees.push(degree + 6);
-      } else if (this.rng.next() < tension * 0.3) {
-        degrees.push(degree + 6);
-      }
-      semis = degrees.map(semi);
-    }
-
-    const factor =
-      previousDegree < 0
-        ? 1
-        : this.rng.weighted<number>([
-            [1, 6],
-            [1.5, 1.5],
-            [0.75, 1.5],
-          ]);
-    const beats = Math.max(3, Math.round(length * factor));
+  /** Shared parameter bundle handed to the active model. */
+  private opts(): HarmonyOpts {
     return {
-      degree,
-      semis,
-      name: chordName(upstream.root, semis),
-      start,
-      end: start + beats,
+      wander: clamp(this.num("wander"), 0, 1),
+      tension: clamp(this.num("tension"), 0, 1),
+      open: clamp(this.num("open"), 0, 1),
+      length: clamp(this.num("length"), 4, 24),
     };
   }
 }

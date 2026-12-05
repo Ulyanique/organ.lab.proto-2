@@ -11,6 +11,13 @@ export const GENERATOR_SPECS: readonly NodeSpec[] = [
     outputs: [{ name: "лад", type: "ctx" }],
     params: [
       {
+        kind: "choice",
+        key: "model",
+        label: "Модель",
+        options: ["Марковская цепь", "Функциональная", "Дрон"],
+        def: 0,
+      },
+      {
         kind: "slider",
         key: "length",
         label: "Длина",

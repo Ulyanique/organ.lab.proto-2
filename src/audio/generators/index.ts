@@ -9,8 +9,21 @@ import { MelodyUnit } from "./melody";
 import { PedalUnit } from "./pedal";
 import { ChoraleUnit } from "./chorale";
 import { Generator } from "./generator";
+import { HARMONY_MODELS, harmonyModelById, harmonyModelIndex } from "./harmonyModels";
 
-export { ClockUnit, KeyUnit, HarmonyUnit, MelodyUnit, PedalUnit, ChoraleUnit, Generator };
+export {
+  ClockUnit,
+  KeyUnit,
+  HarmonyUnit,
+  MelodyUnit,
+  PedalUnit,
+  ChoraleUnit,
+  Generator,
+  HARMONY_MODELS,
+  harmonyModelById,
+  harmonyModelIndex,
+};
+export type { HarmonyModel, HarmonyOpts } from "./harmonyModels";
 
 export type GeneratorCtor = new (host: UnitHost, id: string, params: Params) => Unit;
 

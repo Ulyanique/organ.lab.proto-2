@@ -117,7 +117,7 @@ describe("node height tokens", () => {
     // node grows it by that control's height plus one gap. Checked across the
     // whole catalogue, so a wrong token fails here rather than in the minimap.
     for (const spec of SPEC_LIST) {
-      const extra = SPECS.harmony.params[0]!; // a slider
+      const extra = SPECS.harmony.params.find((p) => p.kind === "slider")!;
       const grown = { ...spec, params: [...spec.params, extra] };
       const withoutGap = spec.params.length === 0 ? 0 : CONTROL_GAP;
       expect(nodeHeight(grown), `${spec.type}: высота не учла новый контрол`).toBe(

@@ -85,7 +85,7 @@ export const PRESETS: readonly PresetDef[] = [
       patch({
         clock: { bpm: 48 },
         key: { root: 2, mode: 0 },
-        harmony: { length: 8, wander: 0.55, tension: 0.35, open: 0.3 },
+        harmony: { length: 8, wander: 0.55, tension: 0.35, open: 0.3, model: 0 },
         pedal: { mode: 0, octave: 2, fifth: 1 },
         chorale: { octave: 3, voices: 3, stagger: 0.6 },
         melody: { density: 0.3, octave: 4, range: 9, rest: 0.5, memory: 0.6, evolve: 0.5 },
@@ -135,7 +135,7 @@ export const PRESETS: readonly PresetDef[] = [
       patch({
         clock: { bpm: 58 },
         key: { root: 9, mode: 3 },
-        harmony: { length: 12, wander: 0.7, tension: 0.5, open: 0.15 },
+        harmony: { length: 12, wander: 0.7, tension: 0.5, open: 0.15, model: 0 },
         pedal: { mode: 1, octave: 2, fifth: 1 },
         chorale: { octave: 4, voices: 4, stagger: 0.3 },
         melody: { density: 0.5, octave: 4, range: 11, rest: 0.35, memory: 0.7, evolve: 0.6 },
@@ -185,7 +185,7 @@ export const PRESETS: readonly PresetDef[] = [
       patch({
         clock: { bpm: 38 },
         key: { root: 1, mode: 5 },
-        harmony: { length: 12, wander: 0.4, tension: 0.6, open: 0.5 },
+        harmony: { length: 12, wander: 0.4, tension: 0.6, open: 0.5, model: 0 },
         pedal: { mode: 2, octave: 1, fifth: 0 },
         chorale: { octave: 3, voices: 3, stagger: 1 },
         melody: { density: 0.15, octave: 3, range: 8, rest: 0.8, memory: 0.8, evolve: 0.7 },
