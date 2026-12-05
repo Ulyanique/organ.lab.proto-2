@@ -62,7 +62,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       break autosave. Slots are deliberate saves _beside_ the autosaved document, so opening
       a slot never means losing the current edit (`src/graph/library.ts`,
       `PatchLibrary.tsx`).
-- [ ] Schema migration framework (`v1 → v2 → …`) with fixture-based tests.
+- [x] Schema migration framework (`v1 → v2 → …`) with fixture-based tests —
+      `src/graph/migrations.ts` chains one pure step per version; a document is migrated _before_
+      validation, an unknown future version is refused rather than guessed, and
+      `tests/fixtures/migrations.ts` freezes a real document per shipped version so the suite
+      walks the actual upgrade path. First real step shipped with it: **document v2 drops
+      `view`**, the camera is device state and no longer travels inside a shared patch.
 
 ## v1.3 — Musical depth
 

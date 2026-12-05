@@ -13,6 +13,17 @@ are generated from those changesets.
 
 ### Added
 
+- **Document migration framework** (`src/graph/migrations.ts`). The stored document is now
+  **version 2**: `view` left the document, because camera state is per-device and a shared
+  patch should not move the recipient's viewport. Rather than bump a literal and hope, the
+  version is backed by a chain of pure migration steps (`migrations[n]` turns version `n`
+  into `n + 1`), applied **before** validation so an older document is reshaped while it is
+  still allowed to be shapeless. Rules encoded and tested: unknown *future* version → refused
+  (`unknown-major`) instead of guessed; unknown optional keys survive the round-trip; a
+  throwing step is reported, never thrown at the app; `tests/fixtures/migrations.ts` freezes a
+  real document per shipped version (bare graph → v1 → v2) and the suite walks them all, so
+  adding a version without a fixture fails the build. The wire envelope stays `labs.patch/1`
+  v1 — only the local document moved.
 - **Patch library** — named slots in `localStorage` (`src/graph/library.ts`). Save the
   current patch under a name, then open, overwrite, rename or delete it from a popover in
   the header; each slot shows a schematic SVG thumbnail (`PatchThumbnail`), its node/cable

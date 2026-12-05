@@ -294,6 +294,50 @@ describe("OrganLabApp", () => {
     });
   });
 
+  describe("document migrations (real upgrade path)", () => {
+    /** What a user who saved a patch on the previous release has in storage. */
+    const v1Document = {
+      version: 1,
+      graph: {
+        nodes: [
+          { id: "clock", type: "clock", x: 0, y: 0, params: { bpm: 60 } },
+          { id: "out", type: "output", x: 300, y: 0, params: { level: 0.5 } },
+        ],
+        edges: [],
+      },
+      view: { x: 40, y: 40, z: 1 },
+    };
+
+    it("opens a patch saved by the previous release instead of showing the default", () => {
+      localStorage.setItem(CURRENT_STORAGE_KEY, JSON.stringify(v1Document));
+      render(<OrganLabApp />);
+
+      // 2 nodes, not the 12 of the default preset: the migration kept the patch.
+      expect(screen.getByText(/Узлов 2/)).toBeInTheDocument();
+      expect(document.querySelectorAll("[data-node-id]")).toHaveLength(2);
+    });
+
+    it("rewrites storage in the current version so the migration runs once", async () => {
+      localStorage.setItem(CURRENT_STORAGE_KEY, JSON.stringify(v1Document));
+      render(<OrganLabApp />);
+      await waitFor(() => {
+        const raw = localStorage.getItem(CURRENT_STORAGE_KEY);
+        expect(JSON.parse(raw!).version).toBe(2);
+      });
+      expect(JSON.parse(localStorage.getItem(CURRENT_STORAGE_KEY)!).view).toBeUndefined();
+    });
+
+    it("keeps a patch that is newer than the build out of the way", () => {
+      localStorage.setItem(
+        CURRENT_STORAGE_KEY,
+        JSON.stringify({ version: 99, graph: v1Document.graph }),
+      );
+      render(<OrganLabApp />);
+      // Falls back to the default preset rather than guessing at v99.
+      expect(document.querySelectorAll("[data-node-id]").length).toBeGreaterThan(2);
+    });
+  });
+
   describe("patch library", () => {
     const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
     const countNodes = () =>

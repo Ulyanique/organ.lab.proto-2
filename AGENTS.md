@@ -62,6 +62,7 @@ src/
     persistence.ts      # versioned document, storage load/save, sanitising
     clipboard.ts        # selection snapshot → JSON → paste with fresh ids (pure)
     library.ts          # named patch slots: validate, cap, save/rename/remove (pure)
+    migrations.ts       # versioned document migrations (pure, one step per version)
     presets.ts          # factory patches
   audio/
     types.ts            # BeatSource / ContextSource / NoteReceiver contracts
@@ -110,6 +111,13 @@ uses — do not hard-code pixel sizes elsewhere.
 The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESETS` and
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
+
+**Changing the stored document means shipping a migration.** Bump
+`CURRENT_DOCUMENT_VERSION` and the `patchDocumentSchema` literal **together**, add one entry to
+`MIGRATIONS`, and add a frozen document to `tests/fixtures/migrations.ts` — the suite fails if a
+supported version has no fixture. Migrations run _before_ validation and must preserve unknown
+optional keys; a document newer than the build is refused, never guessed at. The wire envelope
+(`labs.patch/1`) versions independently: read it, never derive it from the storage version.
 
 **The patch library never competes with autosave.** `src/graph/library.ts` writes its own
 key (`organum-infinitum:library:v1`) and the working document keeps autosaving to

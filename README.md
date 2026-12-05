@@ -9,7 +9,8 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
 - **Deterministic.** Musical randomness runs through a seeded generator, so a patch can be
   replayed exactly.
 - **Safe persistence.** Patches autosave to `localStorage` as a versioned, schema-validated
-  document.
+  document, and every format change ships with a migration step plus a frozen fixture — an
+  older saved patch opens in a newer build instead of vanishing.
 - **Part of LABS.** The project belongs to the [LABS](./docs/labs.md) ecosystem together
   with its sibling [organ.lab.proto-1](https://github.com/Ulyanique/organ.lab.proto-1) and
   exchanges solutions instead of reinventing them.

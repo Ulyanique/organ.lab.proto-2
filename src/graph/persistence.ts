@@ -8,11 +8,17 @@ import { graphSchema, patchDocumentSchema, type PatchDocument } from "../core/sc
 import { checkConnection } from "./queries";
 import type { Graph, NodeData, PortRef } from "./types";
 import { defaultParams, SPECS } from "./spec";
+import { CURRENT_DOCUMENT_VERSION, migrateDocument } from "./migrations";
 import type { NodeType } from "../core/schema";
 import type { Params } from "./specTypes";
 
-/** Schema version of the persisted patch document. */
-export const PATCH_DOC_VERSION = 1;
+/**
+ * Schema version of the persisted patch document.
+ *
+ * Kept in step with `CURRENT_DOCUMENT_VERSION` in `./migrations` — the migration
+ * chain is the mechanism that makes bumping this safe.
+ */
+export const PATCH_DOC_VERSION = CURRENT_DOCUMENT_VERSION;
 
 export const CURRENT_STORAGE_KEY = "organum-infinitum:v2";
 export const LEGACY_STORAGE_KEY = "organum-infinitum:v1";
@@ -88,12 +94,23 @@ export function toDocument(graph: Graph): PatchDocument {
   return { version: PATCH_DOC_VERSION, graph };
 }
 
-/** Parse a versioned patch document (or a bare graph for legacy payloads). */
+/**
+ * Parse a versioned patch document (or a bare graph for legacy payloads).
+ *
+ * Order matters: migrate first (so an older envelope is reshaped *before*
+ * validation), then validate, then sanitise the graph. Migrating after validation
+ * would reject exactly the documents the migration exists to rescue.
+ */
 export function parseDocument(raw: unknown): Graph | null {
-  const doc = patchDocumentSchema.safeParse(raw);
+  const migrated = migrateDocument(raw);
+  if (!migrated.ok) return null;
+  const document = migrated.document;
+
+  const doc = patchDocumentSchema.safeParse(document);
   if (doc.success) return parseGraph(doc.data.graph);
-  // Legacy v1 payloads stored the bare graph.
-  return parseGraph(raw);
+  // A document whose `version` survived migration but whose shape did not is
+  // still worth trying as a bare graph (legacy payloads stored just `{nodes, edges}`).
+  return parseGraph(document.nodes !== undefined ? document : document.graph);
 }
 
 export interface KeyValueStorage {

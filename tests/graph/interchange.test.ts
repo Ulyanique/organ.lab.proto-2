@@ -14,6 +14,7 @@ import {
   toLink,
 } from "../../src/graph/interchange";
 import { buildDefaultGraph } from "../../src/graph/presets";
+import { CURRENT_DOCUMENT_VERSION } from "../../src/graph/migrations";
 import { PATCH_DOC_VERSION, toDocument } from "../../src/graph/persistence";
 import { goldenEnvelope, goldenJson, minimalStats } from "../fixtures/labs-patch-golden";
 
@@ -38,7 +39,10 @@ describe("toEnvelope", () => {
   it("never leaks the storage document into the wire format", () => {
     const envelope = toEnvelope(graph);
     expect(Object.keys(envelope).sort()).toEqual(["app", "format", "graph", "savedAt", "version"]);
-    expect(PATCH_DOC_VERSION).toBe(1);
+    // The *storage* document version moves; the *wire* envelope version does not.
+    expect(PATCH_DOC_VERSION).toBe(CURRENT_DOCUMENT_VERSION);
+    expect(envelope.version).toBe(1);
+    expect(envelope.format).toBe("labs.patch/1");
   });
 });
 

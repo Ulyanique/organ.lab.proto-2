@@ -58,7 +58,9 @@ export const viewSchema = z.object({
 
 /** Current serialised patch format. Bump when the on-disk shape changes. */
 export const patchDocumentSchema = z.object({
-  version: z.literal(1),
+  // Older documents are migrated to this shape before they are validated, so
+  // only the current version has to parse.
+  version: z.literal(2),
   graph: graphSchema,
   view: viewSchema.optional(),
 });
