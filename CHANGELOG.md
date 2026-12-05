@@ -29,6 +29,13 @@ are generated from those changesets.
 
 ### Added
 
+- **`npm run where <узел|параметр>`** — node specs are split by category (`generators.ts`,
+  `sound.ts`, `timeAndKey.ts`, `output.ts`) and editing the wrong one fails silently, which is
+  exactly how a Harmony slider was hunted for in `filter.ts`. The helper reads the spec sources
+  and prints file, line and owning node; with no argument it lists the catalogue grouped by
+  file. Covered by `tests/tools/where.test.ts`.
+- **Spec-catalogue smoke tests** — every category file contributes nodes, no `type` is declared
+  twice, and each spec's category matches the file it lives in.
 - **Document migration framework** (`src/graph/migrations.ts`). The stored document is now
   **version 2**: `view` left the document, because camera state is per-device and a shared
   patch should not move the recipient's viewport. Rather than bump a literal and hope, the

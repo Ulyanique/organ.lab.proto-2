@@ -76,12 +76,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       verified by re-introducing the old markup and watching it fail).
 - [x] **Legible 10 px text** — labels and port names above WCAG AA, values brighter than
       labels.
-- [ ] **Find the right spec file without reading four of them** — node specs are split by
-      category (`generators.ts`, `sound.ts`, …), and editing the wrong one is silent. Add a
-      `npm run where <node|param>` helper that resolves a node type or parameter label to its
-      defining file and line.
-- [ ] **Per-category spec smoke test** — assert every spec file contributes at least one node
-      and that no two files declare the same `type`.
+- [x] **`npm run where <узел|параметр>`** — resolves a name to file, line and owning node
+      (`scripts/where.mjs`, plain ESM so it needs no extra dependency). Answers the mistake
+      that prompted it: «Блуждание» is in `generators.ts`, not in `filter.ts`.
+- [x] **Per-category spec smoke test** — every category file contributes nodes, every `type`
+      is declared once, and each spec's category matches its file
+      (`tests/graph/spec.test.ts`).
 
 ## v1.4 — Musical depth
 

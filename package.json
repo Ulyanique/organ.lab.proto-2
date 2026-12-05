@@ -17,7 +17,8 @@
     "test:coverage": "vitest run --coverage",
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test:coverage",
     "changeset": "changeset",
-    "release": "changeset version"
+    "release": "changeset version",
+    "where": "node scripts/where.mjs"
   },
   "dependencies": {
     "clsx": "2.1.1",

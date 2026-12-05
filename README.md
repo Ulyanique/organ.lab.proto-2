@@ -8,6 +8,9 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
   whole app builds into a single ~120 kB (gzip) HTML file.
 - **Deterministic.** Musical randomness runs through a seeded generator, so a patch can be
   replayed exactly.
+- **Developer ergonomics.** `npm run where <node|parameter>` resolves a name to the exact
+  spec file and line — the specs are split by category, and a wrong-file edit is silent.
+
 - **Safe persistence.** Patches autosave to `localStorage` as a versioned, schema-validated
   document, and every format change ships with a migration step plus a frozen fixture — an
   older saved patch opens in a newer build instead of vanishing.

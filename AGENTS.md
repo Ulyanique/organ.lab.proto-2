@@ -112,6 +112,12 @@ The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESE
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
 
+**Find the spec file before editing it.** Node specs are split by category under
+`src/graph/specs/` and all four files look alike, so editing the wrong one changes nothing
+and looks like a rendering bug. Run `npm run where <тип|подпись>` — it prints the file, the
+line and the owning node. `npm run where` alone lists the catalogue grouped by file. Never
+guess from a filename; "Harmony" lives in `generators.ts`, not in `filter.ts`.
+
 **Control geometry lives in one place.** Heights in `src/graph/spec.ts` (`SLIDER_H`, `CHOICE_H`,
 `BARS_H`, `CONTROL_GAP`) must equal the rendered boxes in `src/ui/components/controls/*` —
 `tests/ui/layout.test.tsx` fails otherwise. Node bounds feed hit-testing, the minimap and
