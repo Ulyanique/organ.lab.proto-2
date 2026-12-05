@@ -4,20 +4,125 @@ import type { Params } from "../../graph/specTypes";
 import type { NoteReceiver } from "../types";
 import { Unit, type UnitHost } from "../unit";
 
-/** Footage → harmonic index relative to 16' (fundamental = f/2). */
-const HARMONICS = [1, 3, 2, 4, 6, 8, 10, 12, 16] as const;
-const WAVE_SIZE = 17;
+/**
+ * Pipe-organ voice, built the way an organ is built: **one rank = one rank of
+ * pipes**, not one oscillator carrying a stacked spectrum.
+ *
+ * `HARMONICS[i]` is the harmonic number a drawbar at 16′..1′ contributes, so a
+ * drawbar set to 8 levels at 8′ adds a full-amplitude pipe, exactly as the
+ * physical slider does.
+ */
+export const HARMONICS = [1, 3, 2, 4, 6, 8, 10, 12, 16] as const;
+
+/** Drawbar levels, 0..8, as printed on the stop. */
+export const MAX_DRAWBAR = 8;
+
+/**
+ * Weight of a drawbar at level `n`.
+ *
+ * Drawbars are not linear: position 8 is full and position 1 is a whisper. A
+ * `n / 8` mapping makes the lower half of every slider indistinguishable, which
+ * is why real instruments are voiced on a curve. This is the classic ~3 dB per
+ * step curve, normalised so level 8 = 1.
+ */
+export function drawbarGain(level: number): number {
+  const clamped = Math.max(0, Math.min(MAX_DRAWBAR, level));
+  if (clamped === 0) return 0;
+  return Math.pow(10, ((clamped - MAX_DRAWBAR) * 3) / 20);
+}
+
+/**
+ * Detune per pipe, in cents, from its rank.
+ *
+ * Every pipe in a real organ is tuned by hand, and the errors are what make a
+ * full organ shimmer instead of sounding like one fat oscillator. The offsets are
+ * fixed per rank — deterministic, not random per note, so a chord does not
+ * change character between repeats.
+ */
+export function pipeDetune(rank: number, ensemble: number): number {
+  // A gentle fan: upper ranks drift sharp, lower ranks flat, by up to ±2.5 cents
+  // at full ensemble. Tuned pipes (ensemble = 0) sit dead on pitch.
+  const fan = ((rank - (HARMONICS.length - 1) / 2) / ((HARMONICS.length - 1) / 2)) * 2.5;
+  return fan * ensemble;
+}
+
+/**
+ * Phase offset per pipe, in radians.
+ *
+ * An `OscillatorNode` has no phase setting, so the offset is folded into the
+ * oscillator's wave instead: a one-harmonic `PeriodicWave` with
+ * `real = sin(φ)`, `imag = cos(φ)` starts at exactly phase φ. That is the only
+ * exact way to do it, and it costs nothing at note time because the waves are
+ * built once per rank.
+ */
+export function pipePhase(rank: number): number {
+  return (rank * 2.399963) % (Math.PI * 2); // golden-angle spread, no alignment
+}
+
+/** One-harmonic wave whose single partial begins at phase `phi`. */
+export function phasedWave(ctx: BaseAudioContext, phi: number): PeriodicWave {
+  const real = new Float32Array(2);
+  const imag = new Float32Array(2);
+  real[1] = Math.sin(phi);
+  imag[1] = Math.cos(phi);
+  return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
+}
+
+interface Pipe {
+  readonly osc: OscillatorNode;
+  readonly gain: GainNode;
+  /** Harmonic this pipe is tuned to. */
+  readonly harmonic: number;
+  /** Drawbar level currently applied, so `onParams` can skip no-op updates. */
+  level: number;
+}
+
+interface Voice {
+  /** The note this voice holds; `null` means the pool slot is free. */
+  midi: number | null;
+  /** End time the caller asked for; only used to recycle deterministically. */
+  end: number;
+  /** Id of the rank set (`barsKey`) the pipes were tuned for. */
+  readonly pipes: Pipe[];
+  readonly envelope: GainNode;
+  readonly panner: StereoPannerNode;
+  /**
+   * Chiff chain, built with the voice and reused for every note it plays.
+   * Creating a noise source and a band-pass per note was one allocation per note —
+   * precisely the cost this design exists to remove.
+   */
+  readonly chiffSource: AudioBufferSourceNode;
+  readonly chiffBand: BiquadFilterNode;
+  readonly chiffGain: GainNode;
+}
 
 export interface OrganDeps {
   readonly rng?: Rng;
 }
 
+/** Shortest audible pipe start, so a messy schedule can never stall the pool. */
+const MIN_RELEASE = 0.05;
+
 /**
- * Pipe-organ voice.
+ * Fixed polyphony.
  *
- * Renders each note from a drawbar-weighted periodic wave with attack/release,
- * optional duplicated "ensemble" detune, tremulant (AM + vibrato) and chiff
- * (band-passed noise transient).
+ * A full organ chord across three manuals plus pedal is ~20 pipes; 24 voices
+ * covers it with headroom for long releases. Fixed rather than unbounded: a
+ * runaway generator must not be able to allocate without limit, and stealing the
+ * oldest voice is musically better than silence (an organ's wind supply does the
+ * same).
+ */
+const MAX_POOL = 24;
+
+/**
+ * Pipe organ with a fixed, reusable pipe pool.
+ *
+ * The previous implementation created an oscillator per note and disposed of it
+ * after the note, which on a dense patch means dozens of allocations per second —
+ * the classic source of clicks and GC pauses during playback. Here every rank is
+ * an oscillator that starts once, when the voice is created, and then lives as
+ * long as the node: a note is only gain automation. Nothing is allocated on the
+ * audio path.
  */
 export class OrganUnit extends Unit implements NoteReceiver {
   private readonly ctx: AudioContext;
@@ -28,7 +133,9 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private readonly lfo: OscillatorNode;
   private readonly amDepth: GainNode;
   private readonly vibratoDepth: GainNode;
-  private wave: PeriodicWave | null = null;
+  private readonly waves: PeriodicWave[];
+  private voices: Voice[] = [];
+  private bars: readonly number[] = [];
   private barsKey = "";
   private activeVoices = 0;
   private readonly rng: Rng;
@@ -37,6 +144,8 @@ export class OrganUnit extends Unit implements NoteReceiver {
     super(host, id, params);
     this.rng = deps.rng ?? globalRng;
     this.ctx = host.audio;
+    // Built once for the lifetime of the unit: the pipe count never changes.
+    this.waves = HARMONICS.map((_, rank) => phasedWave(this.ctx, pipePhase(rank)));
 
     this.bus = this.ctx.createGain();
     this.tone = this.ctx.createBiquadFilter();
@@ -59,6 +168,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.lfo.start();
 
     this.output = this.levelNode;
+    this.warmPool();
     this.onParams();
   }
 
@@ -70,117 +180,199 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.amDepth.gain.setTargetAtTime(tremulant * 0.3, now, 0.1);
     this.vibratoDepth.gain.setTargetAtTime(tremulant * 10, now, 0.1);
 
-    const bars = this.params.bars;
-    const key = Array.isArray(bars) ? bars.join(",") : "";
-    if (key !== this.barsKey || !this.wave) {
-      this.barsKey = key;
-      this.wave = this.buildWave(Array.isArray(bars) ? bars : []);
-    }
+    const raw = this.params.bars;
+    const bars = Array.isArray(raw) ? raw : [];
+    const key = bars.join(",");
+    if (key === this.barsKey) return;
+    this.barsKey = key;
+    this.bars = bars;
+    // Drawbar changes are retuned live on sounding pipes: pulling a stop while a
+    // chord is held must be audible, as it is on a real organ.
+    for (const voice of this.voices) this.applyBars(voice, now);
   }
 
-  private buildWave(bars: readonly number[]): PeriodicWave {
-    const real = new Float32Array(WAVE_SIZE);
-    const imag = new Float32Array(WAVE_SIZE);
-    let voiced = false;
-    bars.forEach((level, index) => {
-      if (level > 0 && HARMONICS[index] < WAVE_SIZE) {
-        imag[HARMONICS[index]] += Math.pow(10, -(8 - level) * 0.15);
-        voiced = true;
-      }
+  /** Push the current drawbar set onto one voice's ranks. */
+  private applyBars(voice: Voice, now: number): void {
+    const ensemble = this.num("ensemble");
+    voice.pipes.forEach((pipe, rank) => {
+      const level = this.bars[rank] ?? 0;
+      if (level === pipe.level) return;
+      pipe.level = level;
+      pipe.gain.gain.setTargetAtTime(drawbarGain(level) * 0.13, now, 0.03);
+      pipe.osc.detune.setTargetAtTime(pipeDetune(rank, ensemble), now, 0.05);
     });
-    if (!voiced) imag[2] = 1;
-    return this.ctx.createPeriodicWave(real, imag);
+  }
+
+  /** Frequency that a pipe of this harmonic should sound for `midi`. */
+  private pipeFrequency(midi: number, harmonic: number): number {
+    return (midiToFreq(midi) / 2) * harmonic;
+  }
+
+  /** Build a voice: one pipe per drawbar rank, all of them always present. */
+  private createVoice(): Voice {
+    const ctx = this.ctx;
+    const envelope = ctx.createGain();
+    // Silent until a note claims it, so a parked voice costs nothing.
+    envelope.gain.value = 0;
+    const panner = ctx.createStereoPanner();
+    envelope.connect(panner);
+    panner.connect(this.bus);
+
+    const pipes: Pipe[] = HARMONICS.map((harmonic, rank) => {
+      const osc = ctx.createOscillator();
+      // Each rank starts at its own phase, so the attack does not sum into a click
+      // and the ranks do not line up into one fat oscillator.
+      osc.setPeriodicWave(this.waves[rank] ?? phasedWave(ctx, pipePhase(rank)));
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(gain);
+      gain.connect(envelope);
+      osc.frequency.value = 220;
+      osc.detune.value = pipeDetune(rank, this.num("ensemble"));
+      this.vibratoDepth.connect(osc.detune);
+      osc.start();
+      return { osc, gain, harmonic, level: 0 };
+    });
+
+    const chiffSource = ctx.createBufferSource();
+    chiffSource.buffer = this.host.noise;
+    chiffSource.loop = true;
+    const chiffBand = ctx.createBiquadFilter();
+    chiffBand.type = "bandpass";
+    chiffBand.Q.value = 1.2;
+    const chiffGain = ctx.createGain();
+    chiffGain.gain.value = 0;
+    chiffSource.connect(chiffBand);
+    chiffBand.connect(chiffGain);
+    chiffGain.connect(panner);
+    chiffSource.start();
+
+    return { midi: null, end: 0, pipes, envelope, panner, chiffSource, chiffBand, chiffGain };
+  }
+
+  /**
+   * Build the pool up front.
+   *
+   * Voices are created on a parameter change, never in `noteOn`: allocating an
+   * oscillator inside the scheduling callback is exactly the work this design
+   * exists to remove. A parameter change always happens before a node plays
+   * (params are applied when the unit is constructed and on every edit), so the
+   * pool is warm by the time notes arrive.
+   */
+  private warmPool(): void {
+    while (this.voices.length < MAX_POOL) this.voices.push(this.createVoice());
+  }
+
+  private findVoice(midi: number, now: number): Voice {
+    // Reuse the voice already holding this pitch: a re-triggered note must not
+    // stack a second pipe rank on top of the first.
+    const same = this.voices.find((voice) => voice.midi === midi);
+    if (same) return same;
+    const free = this.voices.find((voice) => voice.midi === null || voice.end <= now);
+    if (free) return free;
+    // Uncapped growth is not possible: `warmPool` fills to MAX_POOL first and
+    // `findVoice` only reaches here when every voice is busy.
+    if (this.voices.length < MAX_POOL) {
+      const created = this.createVoice();
+      this.voices.push(created);
+      return created;
+    }
+    // Steal the voice that will have finished soonest.
+    return this.voices.reduce((oldest, voice) => (voice.end < oldest.end ? voice : oldest));
   }
 
   noteOn(midi: number, time: number, duration: number, velocity: number): void {
     const ctx = this.ctx;
-    if (!this.wave) return;
-    const start = Math.max(time, ctx.currentTime);
-    const frequency = midiToFreq(midi) / 2;
+    const now = ctx.currentTime;
+    const start = Math.max(time, now);
     const attack = this.num("attack") * this.rng.range(0.85, 1.15);
-    const release = this.num("release");
-    const ensemble = this.num("ensemble");
-    const chiff = this.num("chiff");
+    const release = Math.max(MIN_RELEASE, this.num("release"));
     const end = start + Math.max(0.1, duration);
-    const voices = ensemble > 0.03 ? 2 : 1;
-    const peak = 0.16 * velocity * (voices === 2 ? 0.62 : 1);
+    const peak = 0.62 * velocity;
 
-    const envelope = ctx.createGain();
-    envelope.gain.setValueAtTime(0, start);
-    envelope.gain.setTargetAtTime(peak, start, attack / 3);
-    envelope.gain.setTargetAtTime(0, end, release / 4);
-    const panner = ctx.createStereoPanner();
-    panner.pan.value = this.rng.range(-0.4, 0.4);
-    envelope.connect(panner);
-    panner.connect(this.bus);
-
-    const stopAt = end + release * 1.6 + 0.2;
-    this.activeVoices += voices;
-    let released = 0;
-    const releaseVoice = () => {
-      released += 1;
-      if (released === voices) {
-        this.activeVoices = Math.max(0, this.activeVoices - voices);
-        envelope.disconnect();
-        panner.disconnect();
-      }
-    };
-
-    for (let i = 0; i < voices; i++) {
-      const osc = ctx.createOscillator();
-      osc.setPeriodicWave(this.wave);
-      osc.frequency.value = frequency;
-      const spread = voices === 2 ? (i === 0 ? -1 : 1) * ensemble * 8 : 0;
-      osc.detune.value = this.rng.range(-3, 3) + spread;
-      this.vibratoDepth.connect(osc.detune);
-      osc.connect(envelope);
-      osc.start(start);
-      osc.stop(stopAt);
-      osc.onended = () => {
-        try {
-          this.vibratoDepth.disconnect(osc.detune);
-          osc.disconnect();
-        } catch {
-          /* already disconnected */
-        }
-        releaseVoice();
-      };
+    const voice = this.findVoice(midi, now);
+    if (voice.midi === midi) {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    } else if (voice.midi !== null) {
+      // Stealing a voice: cut it before retuning, or the pitch bend is audible.
+      voice.envelope.gain.cancelScheduledValues(now);
+      voice.envelope.gain.setTargetAtTime(0, now, 0.01);
+      voice.chiffGain.gain.cancelScheduledValues(now);
+      voice.chiffGain.gain.setTargetAtTime(0, now, 0.01);
     }
+    this.activeVoices += 1;
+    voice.midi = midi;
+    voice.end = end + release;
 
-    if (chiff > 0.02) this.playChiff(start, frequency, chiff * velocity, panner);
+    voice.panner.pan.value = this.rng.range(-0.4, 0.4);
+    const ensemble = this.num("ensemble");
+    voice.pipes.forEach((pipe, rank) => {
+      pipe.osc.frequency.setValueAtTime(this.pipeFrequency(midi, pipe.harmonic), start);
+      pipe.osc.detune.setValueAtTime(pipeDetune(rank, ensemble), start);
+      pipe.gain.gain.cancelScheduledValues(start);
+      pipe.gain.gain.setValueAtTime(drawbarGain(this.bars[rank] ?? 0) * 0.13, start);
+    });
+    this.applyBars(voice, start);
+
+    // Start from *silence*, not from `.value`: the fake (and a suspended
+    // context) reports 0 here, and scheduling that 0 at `start` would overwrite
+    // the peak and swallow the attack. A stolen voice is already faded out above.
+    voice.envelope.gain.cancelScheduledValues(start);
+    voice.envelope.gain.setValueAtTime(0, start);
+    voice.envelope.gain.setTargetAtTime(peak, start, Math.max(0.005, attack / 3));
+    voice.envelope.gain.setTargetAtTime(0, end, release / 4);
+
+    const chiff = this.num("chiff");
+    if (chiff > 0.02) this.playChiff(voice, start, this.pipeFrequency(midi, 8), chiff * velocity);
+    else this.silenceChiff(voice, start);
     this.host.pulse(this.id, start, end + release * 0.4);
   }
 
-  private playChiff(
-    start: number,
-    frequency: number,
-    amount: number,
-    destination: AudioNode,
-  ): void {
-    const ctx = this.ctx;
-    const source = ctx.createBufferSource();
-    source.buffer = this.host.noise;
-    const band = ctx.createBiquadFilter();
-    band.type = "bandpass";
-    band.frequency.value = Math.min(frequency * 8, 9000);
-    band.Q.value = 1.2;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(amount * 0.12, start + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
-    source.connect(band);
-    band.connect(gain);
-    gain.connect(destination);
-    source.start(start, this.rng.range(0, 1.5), 0.25);
-    source.onended = () => {
-      try {
-        source.disconnect();
-        band.disconnect();
-        gain.disconnect();
-      } catch {
-        /* already disconnected */
-      }
-    };
+  /** Mute the chiff chain, so a reused voice cannot inherit the previous note's. */
+  private silenceChiff(voice: Voice, start: number): void {
+    voice.chiffGain.gain.cancelScheduledValues(start);
+    voice.chiffGain.gain.setValueAtTime(0, start);
+  }
+
+  /**
+   * Chiff: a short band-passed noise burst at the pipe's lip.
+   *
+   * The chain already exists on the voice, so this only automates gains. The
+   * noise offset picks a fresh slice of the loop so repeated notes do not sound
+   * identical.
+   */
+  private playChiff(voice: Voice, start: number, frequency: number, amount: number): void {
+    voice.chiffBand.frequency.setValueAtTime(Math.min(frequency * 2, 9000), start);
+    const gain = voice.chiffGain.gain;
+    gain.cancelScheduledValues(start);
+    gain.setValueAtTime(0, start);
+    gain.linearRampToValueAtTime(amount * 0.12, start + 0.012);
+    gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
+  }
+
+  /** Number of pipes a voice carries, for tests and telemetry. */
+  get ranks(): number {
+    return this.voices[0]?.pipes.length ?? HARMONICS.length;
+  }
+
+  /** Voices currently holding or releasing a note. */
+  get sounding(): number {
+    return this.voices.filter((voice) => voice.midi !== null).length;
+  }
+
+  /** Envelope of the voice holding `midi`, for tests and diagnostics. */
+  envelopeFor(midi: number): GainNode | null {
+    return this.voices.find((voice) => voice.midi === midi)?.envelope ?? null;
+  }
+
+  /** Chiff chain gain for the voice holding `midi`, for tests and diagnostics. */
+  chiffGainFor(midi: number): GainNode | null {
+    return this.voices.find((voice) => voice.midi === midi)?.chiffGain ?? null;
+  }
+
+  /** Gain nodes of the ranks, in drawbar order, for the voice holding `midi`. */
+  pipeGainsFor(midi: number): readonly GainNode[] {
+    return (this.voices.find((voice) => voice.midi === midi)?.pipes ?? []).map((p) => p.gain);
   }
 
   override customLevel(): number {
@@ -193,6 +385,33 @@ export class OrganUnit extends Unit implements NoteReceiver {
     } catch {
       /* already stopped */
     }
+    for (const voice of this.voices) {
+      for (const pipe of voice.pipes) {
+        try {
+          this.vibratoDepth.disconnect(pipe.osc.detune);
+        } catch {
+          /* already disconnected */
+        }
+        try {
+          pipe.osc.stop();
+        } catch {
+          /* already stopped */
+        }
+        pipe.osc.disconnect();
+        pipe.gain.disconnect();
+      }
+      try {
+        voice.chiffSource.stop();
+      } catch {
+        /* already stopped */
+      }
+      voice.chiffSource.disconnect();
+      voice.chiffBand.disconnect();
+      voice.chiffGain.disconnect();
+      voice.envelope.disconnect();
+      voice.panner.disconnect();
+    }
+    this.voices = [];
     this.bus.disconnect();
     this.levelNode.disconnect();
   }

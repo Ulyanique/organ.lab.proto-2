@@ -118,6 +118,20 @@ and looks like a rendering bug. Run `npm run where <тип|подпись>` — 
 line and the owning node. `npm run where` alone lists the catalogue grouped by file. Never
 guess from a filename; "Harmony" lives in `generators.ts`, not in `filter.ts`.
 
+**One rank is one pipe.** The organ builds a rank per drawbar as its own
+`OscillatorNode`, not one oscillator carrying a weighted spectrum. Stacking harmonics into a
+single `PeriodicWave` loses the per-pipe phase, detune and attack that make an organ sound like
+many pipes; it is a synth, not an organ. Drawbar level maps through `drawbarGain` (a curve, not
+`n / 8`), rank detune through `pipeDetune` (fixed per rank, ≤ 3 cents, zero when the ensemble is
+off), and phase through a one-harmonic `PeriodicWave` — an `OscillatorNode` has no phase knob, so
+`phasedWave(ctx, φ)` is the only exact way to set it.
+
+**Nothing is allocated on the audio path.** Voices are a fixed pool built in `onParams`, never
+in `noteOn`: `tests/audio/units.test.ts` asserts zero oscillator/gain/panner/filter/buffer
+allocations across 64 notes. Envelopes start at silence with `setValueAtTime(0, start)` —
+scheduling `.value` there pins a stale 0 over the attack and swallows it. If you need a new
+sound, make it part of the voice, not part of the note.
+
 **Every action is reachable without a mouse.** Context menus are data
 (`src/ui/lib/menu.ts`), rendered once by `ContextMenu.tsx`, and dispatched through the same
 `runCommandById` switch as the command palette — never add a second `switch` for a new entry
