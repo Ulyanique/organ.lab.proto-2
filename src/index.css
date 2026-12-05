@@ -15,7 +15,9 @@ body {
   overflow: hidden;
   background: #08080a;
   color: #cfcfd6;
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", "IBM Plex Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  font-family:
+    ui-monospace, "SF Mono", "JetBrains Mono", "IBM Plex Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }

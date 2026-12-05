@@ -1,0 +1,85 @@
+# Roadmap
+
+Organum Infinitum ships as a playable prototype (v1.0). This roadmap turns it into a
+maintainable platform. Items are grouped by horizon, not by date — we ship when the
+quality gate is green.
+
+Legend: `[x]` done · `[ ]` planned · `[~]` in progress
+
+---
+
+## v1.0 — Modernisation baseline (shipped)
+
+- [x] Layered architecture: `core → graph → audio → ui/app`.
+- [x] Pure, immutable graph mutations with a reducer (`src/graph/actions.ts`).
+- [x] Zod-validated, versioned persistence with legacy migration.
+- [x] Seeded RNG for reproducible generative music.
+- [x] Engine split into reconcile / clock / generators / units; `UnitHost` contract.
+- [x] Worker-driven look-ahead scheduler with `setInterval` fallback.
+- [x] 144 tests across core, graph, audio, UI and integration; ~92% statement coverage.
+- [x] Strict TypeScript + typed ESLint flat config + Prettier.
+- [x] Changesets + SemVer + generated CHANGELOG.
+- [x] CI: typecheck, lint, coverage, build on every PR.
+
+---
+
+## v1.1 — Editing ergonomics
+
+- [ ] **Undo/redo UI** (Ctrl+Z / Ctrl+Shift+Z already wired; add affordances + history
+      panel).
+- [ ] **Multi-select and box selection** on the canvas; move/delete several nodes.
+- [ ] **Search & command palette** (add node, jump to node, load preset).
+- [ ] **Node copy/paste and duplication** with parameter-preserving clones.
+- [ ] **Keyboard nudge** for selected nodes; collision-light snapping grid.
+- [ ] **Minimap** for large patches.
+
+## v1.2 — Patch interchange
+
+- [ ] **Export / import `.organum.json`** (uses the existing versioned document).
+- [ ] **Share links** via compressed URL fragment, validated by the same zod schema.
+- [ ] **Patch library** in localStorage with named slots and thumbnails.
+- [ ] Schema migration framework (`v1 → v2 → …`) with fixture-based tests.
+
+## v1.3 — Musical depth
+
+- [ ] Pluggable **harmony models** (Markov, functional, ambient drones) behind a strategy
+      interface.
+- [ ] **Scale library** expansion + microtonal tuning tables.
+- [ ] **Arpeggiator** and **counterpoint** generators.
+- [ ] **Per-voice mix** inside the organ unit (per-division drawbars).
+- [ ] **MIDI-out** for the scheduled notes (Web MIDI).
+
+## v1.4 — Performance and audio quality
+
+- [ ] Move impulse-response generation into an **AudioWorklet** (off the main thread).
+- [ ] **Voice pooling** for the organ (recycle oscillators instead of allocating per note).
+- [ ] **Adaptive scheduling**: widen look-ahead when the tab is under load.
+- [ ] Benchmark harness (Vitest `bench`) for reconcile, generator ticks, IR generation.
+- [ ] Offline render mode using `OfflineAudioContext` for deterministic exports.
+
+## v1.5 — Platform
+
+- [ ] **PWA**: installable, offline-first, cached app shell.
+- [ ] **e2e tests** with Playwright covering patch editing and transport.
+- [ ] i18n (RU/EN) with a typed message catalogue.
+- [ ] Storybook (or Ladle) for UI primitives.
+- [ ] Telemetry-free usage metrics via a local "session report" download.
+
+---
+
+## Engineering guardrails
+
+These are standing commitments, reviewed every release:
+
+1. **Coverage floor 70%**, target 90% on `core`/`graph`.
+2. **Zero `any`**, zero upward imports between layers.
+3. **No new dependency** without a note in the PR explaining the alternative.
+4. **Bundle budget**: ≤ 400 kB gzip for the single-file build.
+5. **60 fps** with 30 nodes and 40 cables on a mid-range laptop.
+
+## Open questions
+
+- Do we want a second audio backend (e.g. Tone.js) behind the `UnitHost` interface, or
+  stay on raw Web Audio?
+- Should patch documents store a _seed_ so a "performance" can be replayed exactly?
+- How do we version _presets_ independently of the app version?
