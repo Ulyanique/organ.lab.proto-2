@@ -197,6 +197,9 @@ the PR description.
 
 - Every control has an accessible name; sliders and drawbars are `role="slider"` with
   keyboard support.
+- Selection semantics live in `src/ui/lib/selection.ts` (pure); the canvas only maps
+  pointer events onto it. Bulk edits go through `node/moveMany` / `node/removeMany` so a
+  gesture produces exactly one undo entry.
 - Focus outlines are never removed without a visible replacement.
 - Global hotkeys ignore inputs/textareas and `contentEditable` targets.
 

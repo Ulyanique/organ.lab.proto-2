@@ -6,7 +6,16 @@ export interface HotkeyMap {
   onUndo?: () => void;
   onRedo?: () => void;
   onFit?: () => void;
+  /** Delete/Backspace: remove the current selection. */
+  onDelete?: () => void;
+  /** Ctrl/Cmd+A: select every node. */
+  onSelectAll?: () => void;
+  /** Arrow keys: nudge the selection by a world-space delta. */
+  onNudge?: (dx: number, dy: number) => void;
 }
+
+const NUDGE_STEP = 4;
+const NUDGE_STEP_FAST = 24;
 
 const EDITABLE = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
@@ -46,6 +55,30 @@ export function useHotkeys(handlers: HotkeyMap): void {
       }
       if (event.key.toLowerCase() === "f" && !mod) {
         handlers.onFit?.();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        handlers.onSelectAll?.();
+        return;
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && !mod) {
+        event.preventDefault();
+        handlers.onDelete?.();
+        return;
+      }
+      if (handlers.onNudge && event.key.startsWith("Arrow")) {
+        const step = event.shiftKey ? NUDGE_STEP_FAST : NUDGE_STEP;
+        const delta: Record<string, [number, number]> = {
+          ArrowLeft: [-step, 0],
+          ArrowRight: [step, 0],
+          ArrowUp: [0, -step],
+          ArrowDown: [0, step],
+        };
+        const move = delta[event.key];
+        if (!move) return;
+        event.preventDefault();
+        handlers.onNudge(move[0], move[1]);
       }
     };
     window.addEventListener("keydown", onKeyDown);

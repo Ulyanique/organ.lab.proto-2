@@ -45,3 +45,23 @@ describe("patchReducer", () => {
     expect(graph.edges.some((e) => e.to === "out")).toBe(false);
   });
 });
+
+describe("batch actions", () => {
+  it("moves and removes several nodes through the reducer", () => {
+    const graph = buildDefaultGraph();
+    const [a, b] = graph.nodes;
+    const moved = patchReducer(graph, {
+      type: "node/moveMany",
+      moves: [
+        { id: a.id, x: a.x + 5, y: a.y + 5 },
+        { id: b.id, x: b.x + 5, y: b.y + 5 },
+      ],
+    });
+    expect(moved).not.toBe(graph);
+    expect(moved.nodes.find((n) => n.id === a.id)).toMatchObject({ x: a.x + 5, y: a.y + 5 });
+
+    const removed = patchReducer(moved, { type: "node/removeMany", ids: [a.id, b.id] });
+    expect(removed.nodes.map((n) => n.id)).not.toContain(a.id);
+    expect(removed.nodes.map((n) => n.id)).not.toContain(b.id);
+  });
+});

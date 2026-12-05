@@ -33,6 +33,10 @@ export interface NodeViewProps {
   ) => void;
   onParamsChange: (id: string, patch: Params) => void;
   onRemove: (id: string) => void;
+  /** Part of the current multi-selection (draws a ring). */
+  selected?: boolean;
+  /** Primary selection: the node keyboard commands act on. */
+  focused?: boolean;
 }
 
 interface PortHitProps {
@@ -83,15 +87,21 @@ function NodeViewImpl({
   onPortPointerDown,
   onParamsChange,
   onRemove,
+  selected = false,
+  focused = false,
 }: NodeViewProps) {
   const spec = SPECS[node.type];
   const rows = Math.max(spec.inputs.length, spec.outputs.length);
 
   return (
     <div
-      className="absolute border border-[#2a2a31] bg-[#0d0d10] shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+      className={`absolute border bg-[#0d0d10] shadow-[0_0_0_1px_rgba(0,0,0,0.6)] ${
+        focused ? "border-white" : selected ? "border-[#8a8a93]" : "border-[#2a2a31]"
+      }`}
       style={{ left: node.x, top: node.y, width: spec.width }}
       data-node-id={node.id}
+      data-selected={selected ? "1" : undefined}
+      data-focused={focused ? "1" : undefined}
     >
       <div
         className="flex cursor-grab touch-none select-none items-center gap-2.5 border-b border-[#2a2a31] px-3 active:cursor-grabbing"

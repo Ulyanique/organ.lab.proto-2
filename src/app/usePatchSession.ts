@@ -8,6 +8,7 @@ import { takeLinkFromLocation } from "./patchTransfer";
 import type { ImportOutcome } from "../graph/interchange";
 import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
+import { EMPTY_SELECTION, prune, type Selection } from "../ui/lib/selection";
 import { useEngineStatus } from "../ui/hooks/useEngineStatus";
 import { usePatchHistory } from "../ui/hooks/usePatchHistory";
 import { useViewport } from "../ui/hooks/useViewport";
@@ -38,6 +39,17 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   const hasMounted = useRef(false);
 
   const status = useEngineStatus(engine);
+
+  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
+  // Keep the selection valid across delete, undo, import and preset switches.
+  const liveSelection = useMemo(
+    () =>
+      prune(
+        selection,
+        graph.nodes.map((node) => node.id),
+      ),
+    [graph.nodes, selection],
+  );
 
   // Keep the audio runtime in sync with the declarative patch.
   useEffect(() => {
@@ -94,6 +106,44 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     (id: string, x: number, y: number) => dispatch({ type: "node/move", id, x, y }),
     [dispatch],
   );
+  const moveNodes = useCallback(
+    (moves: readonly { id: string; x: number; y: number }[]) =>
+      dispatch({ type: "node/moveMany", moves }),
+    [dispatch],
+  );
+
+  /** Nudge the whole selection by a world-space delta (arrow keys). */
+  const nudgeSelection = useCallback(
+    (dx: number, dy: number) => {
+      const ids = liveSelection.ids;
+      if (ids.length === 0) return;
+      const targets = new Set(ids);
+      dispatch({
+        type: "node/moveMany",
+        moves: graph.nodes
+          .filter((node) => targets.has(node.id))
+          .map((node) => ({ id: node.id, x: node.x + dx, y: node.y + dy })),
+      });
+    },
+    [dispatch, graph.nodes, liveSelection.ids],
+  );
+
+  /** Delete the whole selection as one undoable step. */
+  const removeSelection = useCallback(() => {
+    if (liveSelection.ids.length === 0) return;
+    dispatch({ type: "node/removeMany", ids: liveSelection.ids });
+    setSelection(EMPTY_SELECTION);
+    setActivePreset(null);
+  }, [dispatch, liveSelection.ids]);
+
+  const selectAll = useCallback(
+    () =>
+      setSelection({
+        ids: graph.nodes.map((node) => node.id),
+        primary: graph.nodes[0]?.id ?? null,
+      }),
+    [graph.nodes],
+  );
   const patchParams = useCallback(
     (id: string, patch: Params) => dispatch({ type: "node/params", id, patch }),
     [dispatch],
@@ -119,6 +169,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     (next: Graph) => {
       history.reset(next);
       setActivePreset(null);
+      setSelection(EMPTY_SELECTION);
       requestAnimationFrame(() => viewport.fit(next.nodes));
     },
     [history, viewport],
@@ -143,6 +194,12 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
 
   return {
     graph,
+    selection: liveSelection,
+    setSelection,
+    moveNodes,
+    nudgeSelection,
+    removeSelection,
+    selectAll,
     notice,
     flashNotice,
     replaceGraph,

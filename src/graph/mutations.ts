@@ -48,6 +48,38 @@ export function moveNode(graph: Graph, id: string, x: number, y: number): Graph 
   };
 }
 
+/**
+ * Move several nodes in one step. Used for multi-selection drags and keyboard
+ * nudges so one gesture produces one undo entry.
+ */
+export function moveNodes(
+  graph: Graph,
+  moves: readonly { id: string; x: number; y: number }[],
+): Graph {
+  if (moves.length === 0) return graph;
+  const targets = new Map(moves.map((move) => [move.id, move]));
+  let changed = false;
+  const nodes = graph.nodes.map((node) => {
+    const move = targets.get(node.id);
+    if (!move || (node.x === move.x && node.y === move.y)) return node;
+    changed = true;
+    return { ...node, x: move.x, y: move.y };
+  });
+  return changed ? { ...graph, nodes } : graph;
+}
+
+/** Remove several nodes and every cable touching them, in one step. */
+export function removeNodes(graph: Graph, ids: readonly string[]): Graph {
+  if (ids.length === 0) return graph;
+  const doomed = new Set(ids);
+  const nodes = graph.nodes.filter((node) => !doomed.has(node.id));
+  if (nodes.length === graph.nodes.length) return graph;
+  return {
+    nodes,
+    edges: graph.edges.filter((edge) => !doomed.has(edge.from) && !doomed.has(edge.to)),
+  };
+}
+
 export function patchParams(graph: Graph, id: string, patch: Params): Graph {
   const node = nodeById(graph, id);
   if (!node) return graph;

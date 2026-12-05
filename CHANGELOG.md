@@ -13,6 +13,13 @@ are generated from those changesets.
 
 ### Added
 
+- **Multi-selection on the canvas** — click / shift-click / marquee (`Shift`+drag or a
+  plain click-drag on the empty canvas), group dragging, arrow-key nudging
+  (`Shift` = 24 px) and bulk delete (`Delete`, `Ctrl/Cmd+A`). Each gesture lands as a
+  single undo step via the new `node/moveMany` / `node/removeMany` actions.
+- **Minimap** (`src/ui/components/Minimap.tsx`) with the camera rectangle; click or drag
+  inside it to recentre. Selection is pruned automatically after delete, undo, import
+  and preset switches.
 - **Patch interchange (`labs.patch/1`)** — a versioned, zod-validated exchange envelope
   (`src/graph/interchange.ts`) shared with LABS neighbours, with golden fixtures in
   `tests/fixtures/labs-patch-golden.ts`. Export `.organum.json`, import someone else's

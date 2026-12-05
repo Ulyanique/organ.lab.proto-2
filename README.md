@@ -48,6 +48,10 @@ npm run dev        # http://localhost:5173
 - **Drag from a port to another port** to patch a cable; drag a _connected_ input to
   detach and move the cable.
 - **Wheel** — zoom around the pointer. **Drag the background** — pan.
+- **Click a node** to select it, **Shift+click** to extend, **Shift+drag** on empty canvas to
+  marquee-select, **Ctrl/Cmd+A** to select all. **↑↓←→** nudges the selection (Shift = 24 px),
+  **Delete** removes it — each gesture is one undo step.
+- **Миникарта** — bottom-left overview: click or drag inside it to recentre the camera.
 - Port shapes encode the signal: `◇` tempo, `□` key/harmony context, `●` notes, `○` audio.
 - **Double-click a slider** to reset it to its default.
 - Presets: **Крипта**, **Ночная служба**, **Бездна**.

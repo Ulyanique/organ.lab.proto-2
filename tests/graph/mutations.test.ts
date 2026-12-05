@@ -6,10 +6,13 @@ import {
   disconnect,
   disconnectInput,
   moveNode,
+  moveNodes,
   patchParams,
   removeNode,
+  removeNodes,
 } from "../../src/graph/mutations";
 import { checkConnection, edgesInto, nodeById, reaches } from "../../src/graph/queries";
+import { buildDefaultGraph } from "../../src/graph/presets";
 import type { Graph, PortRef } from "../../src/graph/types";
 
 const out = (node: string, port = 0): PortRef => ({ node, port, dir: "out" });
@@ -147,5 +150,41 @@ describe("queries", () => {
     let graph = fixture();
     graph = connect(graph, out("clock"), into("harmony"));
     expect(checkConnection(graph, out("clock"), into("harmony")).reason).toBe("duplicate");
+  });
+});
+
+describe("moveNodes / removeNodes", () => {
+  const base = buildDefaultGraph();
+
+  it("moves several nodes in one step", () => {
+    const moves = base.nodes.slice(0, 2).map((node) => ({ id: node.id, x: 10, y: 20 }));
+    const next = moveNodes(base, moves);
+    for (const move of moves) {
+      const node = next.nodes.find((n) => n.id === move.id);
+      expect(node).toMatchObject({ x: 10, y: 20 });
+    }
+    expect(next.nodes.length).toBe(base.nodes.length);
+  });
+
+  it("returns the same graph when nothing would move", () => {
+    expect(moveNodes(base, [])).toBe(base);
+    const untouched = base.nodes.map((node) => ({ id: node.id, x: node.x, y: node.y }));
+    expect(moveNodes(base, untouched)).toBe(base);
+    expect(moveNodes(base, [{ id: "ghost", x: 1, y: 1 }])).toBe(base);
+  });
+
+  it("removes several nodes and every touching cable", () => {
+    const victims = base.nodes.slice(0, 2).map((node) => node.id);
+    const next = removeNodes(base, victims);
+    expect(next.nodes.some((n) => victims.includes(n.id))).toBe(false);
+    expect(next.edges.every((e) => !victims.includes(e.from) && !victims.includes(e.to))).toBe(
+      true,
+    );
+    expect(next.nodes.length).toBe(base.nodes.length - victims.length);
+  });
+
+  it("is a no-op for empty or unknown ids", () => {
+    expect(removeNodes(base, [])).toBe(base);
+    expect(removeNodes(base, ["ghost"])).toBe(base);
   });
 });

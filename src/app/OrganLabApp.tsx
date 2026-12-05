@@ -21,6 +21,9 @@ export function OrganLabApp() {
       onUndo: history.undo,
       onRedo: history.redo,
       onFit: () => viewport.fit(),
+      onDelete: session.removeSelection,
+      onSelectAll: session.selectAll,
+      onNudge: session.nudgeSelection,
     }),
     [session, history.undo, history.redo, viewport],
   );
@@ -88,6 +91,11 @@ export function OrganLabApp() {
             onDisconnect={session.disconnectEdge}
             onZoomBy={viewport.zoomBy}
             onFit={() => viewport.fit()}
+            selection={session.selection}
+            onSelect={session.setSelection}
+            onMoveMany={session.moveNodes}
+            size={viewport.boxSize}
+            onNavigate={viewport.centerOn}
           />
           {!session.running && status.elapsed === 0 && (
             <div className="pointer-events-none absolute left-4 top-4 text-[10px] uppercase tracking-[0.25em] text-[#5d5d66]">
@@ -105,6 +113,7 @@ export function OrganLabApp() {
         edgeCount={session.graph.edges.length}
         saved={session.saved}
         notice={session.notice}
+        selectedCount={session.selection.ids.length}
       />
     </div>
   );

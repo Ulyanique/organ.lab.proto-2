@@ -14,8 +14,10 @@ import {
   disconnect,
   disconnectInput,
   moveNode,
+  moveNodes,
   patchParams,
   removeNode,
+  removeNodes,
 } from "./mutations";
 
 export type PatchAction =
@@ -23,6 +25,8 @@ export type PatchAction =
   | { type: "node/add"; node: NodeData }
   | { type: "node/addAt"; nodeType: NodeType; x: number; y: number }
   | { type: "node/remove"; id: string }
+  | { type: "node/moveMany"; moves: readonly { id: string; x: number; y: number }[] }
+  | { type: "node/removeMany"; ids: readonly string[] }
   | { type: "node/move"; id: string; x: number; y: number }
   | { type: "node/params"; id: string; patch: Params }
   | { type: "edge/connect"; from: PortRef; to: PortRef }
@@ -39,6 +43,10 @@ export function patchReducer(graph: Graph, action: PatchAction): Graph {
       return addNode(graph, createNode(action.nodeType, action.x, action.y));
     case "node/remove":
       return removeNode(graph, action.id);
+    case "node/moveMany":
+      return moveNodes(graph, action.moves);
+    case "node/removeMany":
+      return removeNodes(graph, action.ids);
     case "node/move":
       return moveNode(graph, action.id, action.x, action.y);
     case "node/params":

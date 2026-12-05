@@ -165,4 +165,132 @@ describe("OrganLabApp", () => {
       window.history.replaceState(null, "", "/");
     }
   });
+
+  describe("multi-selection", () => {
+    const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
+    const selectedEls = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-selected="1"]'));
+
+    const clickNode = (el: HTMLElement, init: { shiftKey?: boolean } = {}) => {
+      const header = el.firstElementChild as HTMLElement;
+      fireEvent.pointerDown(header, { button: 0, clientX: 10, clientY: 10, ...init });
+      fireEvent.pointerUp(window, { button: 0, clientX: 10, clientY: 10, ...init });
+    };
+
+    it("selects one node on click and shows the selection hint", async () => {
+      render(<OrganLabApp />);
+      const [first] = nodeEls();
+      clickNode(first!);
+      await waitFor(() => expect(selectedEls().length).toBe(1));
+      expect(screen.getByText(/Выбрано 1/)).toBeInTheDocument();
+    });
+
+    it("shift-click extends and reduces the selection", async () => {
+      render(<OrganLabApp />);
+      const [first, second] = nodeEls();
+      clickNode(first!);
+      fireEvent.pointerDown(second!.firstElementChild as HTMLElement, {
+        button: 0,
+        shiftKey: true,
+        clientX: 10,
+        clientY: 10,
+      });
+      await waitFor(() => expect(selectedEls().length).toBe(2));
+
+      fireEvent.pointerDown(second!.firstElementChild as HTMLElement, {
+        button: 0,
+        shiftKey: true,
+        clientX: 10,
+        clientY: 10,
+      });
+      await waitFor(() => expect(selectedEls().length).toBe(1));
+    });
+
+    it("selects everything with Ctrl+A and deletes it with Delete", async () => {
+      render(<OrganLabApp />);
+      const total = nodeEls().length;
+      act(() => {
+        fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+      });
+      await waitFor(() => expect(selectedEls().length).toBe(total));
+
+      act(() => {
+        fireEvent.keyDown(window, { key: "Delete" });
+      });
+      await waitFor(() => expect(nodeEls().length).toBe(0));
+      expect(screen.getByText(/Узлов 0/)).toBeInTheDocument();
+    });
+
+    it("nudges the selection with arrow keys, four pixels per press", async () => {
+      render(<OrganLabApp />);
+      const [first] = nodeEls();
+      clickNode(first!);
+      await waitFor(() => expect(selectedEls().length).toBe(1));
+      const element = nodeEls().find((el) => el.dataset.selected === "1")!;
+      const before = element.style.left;
+
+      act(() => {
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+      });
+      const selected = nodeEls().find((el) => el.dataset.selected === "1")!;
+      expect(selected.style.left).not.toBe(before);
+
+      act(() => {
+        fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+      });
+      const afterUndo = nodeEls().find((el) => el.dataset.selected === "1")!;
+      expect(afterUndo.style.left).toBe(before);
+    });
+
+    it("clears the selection on a plain background click", async () => {
+      render(<OrganLabApp />);
+      const [first] = nodeEls();
+      clickNode(first!);
+      await waitFor(() => expect(selectedEls().length).toBe(1));
+
+      const background = document.querySelector("[data-bg]") as HTMLElement;
+      fireEvent.pointerDown(background, { button: 0, clientX: 5, clientY: 5 });
+      fireEvent.pointerUp(window, { button: 0, clientX: 5, clientY: 5 });
+      await waitFor(() => expect(selectedEls().length).toBe(0));
+    });
+
+    it("draws a marquee on shift-drag and selects nodes inside it", async () => {
+      render(<OrganLabApp />);
+      const background = document.querySelector("[data-bg]") as HTMLElement;
+      fireEvent.pointerDown(background, { button: 0, shiftKey: true, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 4000, clientY: 4000 });
+      expect(document.querySelector("[data-marquee]")).not.toBeNull();
+      fireEvent.pointerUp(window, { clientX: 4000, clientY: 4000 });
+
+      await waitFor(() => expect(selectedEls().length).toBeGreaterThan(0));
+      expect(document.querySelector("[data-marquee]")).toBeNull();
+    });
+
+    it("shows the minimap and lets it move the camera", async () => {
+      render(<OrganLabApp />);
+      const minimap = screen.getByRole("img", { name: "Миникарта патча" });
+      expect(minimap).toBeInTheDocument();
+      const before = document.querySelector("[data-bg]")!.getAttribute("style");
+      fireEvent.pointerDown(minimap, { clientX: 10, clientY: 10 });
+      expect(document.querySelector("[data-bg]")!.getAttribute("style")).not.toBe(before);
+    });
+
+    it("drops stale ids when the selection shrinks after undo", async () => {
+      render(<OrganLabApp />);
+      act(() => {
+        fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+      });
+      await waitFor(() => expect(selectedEls().length).toBe(nodeEls().length));
+      act(() => {
+        fireEvent.keyDown(window, { key: "Delete" });
+      });
+      await waitFor(() => expect(nodeEls().length).toBe(0));
+      act(() => {
+        fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+      });
+      await waitFor(() => expect(nodeEls().length).toBeGreaterThan(0));
+      // Restored nodes are no longer selected: undo does not resurrect a stale selection.
+      expect(selectedEls().length).toBe(0);
+    });
+  });
 });

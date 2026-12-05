@@ -27,11 +27,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 - [ ] **Undo/redo UI** (Ctrl+Z / Ctrl+Shift+Z already wired; add affordances + history
       panel).
-- [ ] **Multi-select and box selection** on the canvas; move/delete several nodes.
-- [ ] **Search & command palette** (add node, jump to node, load preset).
+- [x] **Multi-select and box selection** on the canvas — click/shift-click, marquee,
+      group drag, arrow-key nudge, Delete, Ctrl+A; every gesture is one undo step.
+- [x] **Minimap** for large patches — click/drag to recentre the camera.
 - [ ] **Node copy/paste and duplication** with parameter-preserving clones.
-- [ ] **Keyboard nudge** for selected nodes; collision-light snapping grid.
-- [ ] **Minimap** for large patches.
+- [ ] **Collision-light snapping grid** (nudge is done).
+- [ ] **Command palette** (add node, jump to node, load preset).
 
 ## v1.2 — Patch interchange
 

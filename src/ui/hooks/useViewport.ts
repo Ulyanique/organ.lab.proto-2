@@ -11,6 +11,10 @@ export interface Viewport {
   fit: (nodes?: readonly NodeData[]) => void;
   zoomBy: (factor: number) => void;
   size: () => Size;
+  /** Container size in screen pixels, kept current via ResizeObserver. */
+  boxSize: Size;
+  /** Put a world-space point in the middle of the viewport (minimap navigation). */
+  centerOn: (center: { x: number; y: number }) => void;
 }
 
 /** Camera state bound to a container element, with wheel-zoom + fitting. */
@@ -19,6 +23,7 @@ export function useViewport(
   nodes: readonly NodeData[],
 ): Viewport {
   const [view, setView] = useState<View>(IDENTITY_VIEW);
+  const [boxSize, setBoxSize] = useState<Size>({ width: 0, height: 0 });
   const viewRef = useRef(view);
   viewRef.current = view;
   const nodesRef = useRef(nodes);
@@ -44,6 +49,38 @@ export function useViewport(
     [size],
   );
 
+  const centerOn = useCallback((center: { x: number; y: number }) => {
+    setView((current) => {
+      const { width, height } = boxSizeRef.current;
+      return {
+        z: current.z,
+        x: width / 2 - center.x * current.z,
+        y: height / 2 - center.y * current.z,
+      };
+    });
+  }, []);
+
+  // Track the container size so overlays (minimap, recentring) stay correct.
+  const boxSizeRef = useRef(boxSize);
+  boxSizeRef.current = boxSize;
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      setBoxSize((prev) =>
+        prev.width === rect.width && prev.height === rect.height
+          ? prev
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [containerRef]);
+
   // Zoom with the wheel, anchored at the pointer.
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -67,7 +104,7 @@ export function useViewport(
     fitOnce.current();
   }, []);
 
-  return { view, viewRef, setView, fit, zoomBy, size };
+  return { view, viewRef, setView, fit, zoomBy, size, boxSize, centerOn };
 }
 
 /** Screen-space delta → world-space delta for the current zoom. */
