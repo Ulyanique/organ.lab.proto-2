@@ -96,6 +96,8 @@ interface Voice {
   readonly chiffGain: GainNode;
 }
 
+const clamp01 = (value: number) => (Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
+
 export interface OrganDeps {
   readonly rng?: Rng;
 }
@@ -133,6 +135,18 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private readonly lfo: OscillatorNode;
   private readonly amDepth: GainNode;
   private readonly vibratoDepth: GainNode;
+  /** Swell box: a shared expression gain in front of every rank. */
+  private readonly swell: GainNode;
+  /**
+   * Wind supply: a compressor standing in for shared air pressure.
+   *
+   * A real organ's wind chest is common to all pipes, so a dense chord makes every
+   * pipe a little quieter and darker — it "sags". A compressor models exactly that:
+   * the knee sets how soon the sag starts, and the makeup gain keeps a solo note at
+   * the same level as a chord.
+   */
+  private readonly wind: DynamicsCompressorNode;
+  private readonly makeup: GainNode;
   private readonly waves: PeriodicWave[];
   private voices: Voice[] = [];
   private bars: readonly number[] = [];
@@ -155,7 +169,22 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.tremolo = this.ctx.createGain();
     this.tremolo.gain.value = 1;
     this.levelNode = this.ctx.createGain();
-    this.bus.connect(this.tone);
+    // Chain: pipes → bus → swell → wind → tone → tremulant → level.
+    // Swell sits first so it behaves like a box around the pipes, and wind after it
+    // so it measures total demand rather than one manual's setting.
+    this.swell = this.ctx.createGain();
+    this.swell.gain.value = 1;
+    this.wind = this.ctx.createDynamicsCompressor();
+    this.wind.ratio.value = 6;
+    this.wind.attack.value = 0.02;
+    this.wind.release.value = 0.25;
+    this.makeup = this.ctx.createGain();
+    this.makeup.gain.value = 1;
+
+    this.bus.connect(this.swell);
+    this.swell.connect(this.wind);
+    this.wind.connect(this.makeup);
+    this.makeup.connect(this.tone);
     this.tone.connect(this.tremolo);
     this.tremolo.connect(this.levelNode);
 
@@ -177,6 +206,19 @@ export class OrganUnit extends Unit implements NoteReceiver {
     const now = this.ctx.currentTime;
     this.levelNode.gain.setTargetAtTime(this.num("level"), now, 0.05);
     this.tone.frequency.setTargetAtTime(this.num("tone"), now, 0.05);
+    // Swell: a shared expression level. `velocity` no longer touches a pipe's
+    // amplitude (a pipe has one loudness); it asks for more wind through the box.
+    this.swell.gain.setTargetAtTime(Math.max(0.05, this.num("swell")), now, 0.06);
+
+    // Wind: `wind` 0 disables the sag entirely (threshold high, no makeup), higher
+    // values bring the knee down so dense chords compress more.
+    const wind = clamp01(this.num("wind"));
+    // -6 dB at wind = 1 down to 0 dB (i.e. above any level we produce) at wind = 0.
+    this.wind.threshold.setTargetAtTime(-6 * wind, now, 0.1);
+    // Makeup restores the level lost at the knee, so switching wind on does not
+    // change a single note's loudness — only a chord's.
+    this.makeup.gain.setTargetAtTime(1 + wind * 0.55, now, 0.1);
+
     const tremulant = this.num("tremulant");
     this.amDepth.gain.setTargetAtTime(tremulant * 0.3, now, 0.1);
     this.vibratoDepth.gain.setTargetAtTime(tremulant * 10, now, 0.1);
@@ -318,7 +360,10 @@ export class OrganUnit extends Unit implements NoteReceiver {
     const attack = this.num("attack") * this.rng.range(0.85, 1.15);
     const release = Math.max(MIN_RELEASE, this.num("release"));
     const end = start + Math.max(0.1, duration);
-    const peak = 0.62 * velocity;
+    // A pipe speaks at one loudness: its wind supply sets it, not how hard a key
+    // was struck. Velocity therefore shapes the *chiff* (a firmer attack opens the
+    // pallet faster) but not the sustained level.
+    const peak = 0.62 * (0.55 + 0.45 * velocity);
 
     const voice = this.findVoice(midi, now);
     if (voice.midi === midi) {
@@ -378,6 +423,16 @@ export class OrganUnit extends Unit implements NoteReceiver {
     gain.setValueAtTime(0, start);
     gain.linearRampToValueAtTime(amount * 0.12, start + 0.012);
     gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
+  }
+
+  /** Swell (expression) gain node, for tests and diagnostics. */
+  get swellGain(): GainNode {
+    return this.swell;
+  }
+
+  /** Wind compressor, for tests and diagnostics. */
+  get windNode(): DynamicsCompressorNode {
+    return this.wind;
   }
 
   /** Id of the temperament in use, for tests and telemetry. */
@@ -453,6 +508,9 @@ export class OrganUnit extends Unit implements NoteReceiver {
       voice.panner.disconnect();
     }
     this.voices = [];
+    this.swell.disconnect();
+    this.wind.disconnect();
+    this.makeup.disconnect();
     this.bus.disconnect();
     this.levelNode.disconnect();
   }

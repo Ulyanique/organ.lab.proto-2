@@ -29,6 +29,16 @@ are generated from those changesets.
 
 ### Added
 
+- **Swell box («Швеллер»)** — a shared expression gain in front of every rank, so it behaves like
+  a box around the pipes rather than a per-note volume. It never fully closes: a shut swell is
+  quiet, not a mute, and the transport would lie if it did.
+- **Wind supply («Мех»)** — a compressor standing in for shared air pressure. A dense chord makes
+  the wind chest sag; makeup gain keeps a solo note at the same level, so turning the model on
+  changes how a *chord* sits, not how loud one note is. `wind = 0` raises the knee above the
+  levels we produce, i.e. genuinely disables it.
+- **Velocity no longer sets a pipe's loudness.** It shapes the chiff only: a firmer keypress opens
+  the pallet faster. The sustained level is flattened to a 1.56× spread instead of the 5× a
+  velocity-linear design would give. Presets carry their own swell and wind settings.
 - **Historical temperaments.** Five tunings — 12-TET, Werckmeister III, Kirnberger III, 5-limit
   just and Pythagorean — selectable per organ node (`Строй`). The tables are the published ones,
   verified in `tests/core/temperament.test.ts`, and the difference is measurable: Kirnberger

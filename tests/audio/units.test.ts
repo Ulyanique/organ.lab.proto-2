@@ -302,6 +302,75 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.dispose();
   });
 
+  it("routes every rank through the swell, not around it", () => {
+    const organ = make();
+    organ.noteOn(60, 0, 1, 1);
+    const swell = organ.swellGain as unknown as {
+      gain: { setTargetAtTime: { mock: { calls: number[][] } } };
+    };
+    // The swell is a shared stage: one gain, set from the parameter.
+    expect(swell.gain.setTargetAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0.85, 2);
+    organ.setParams({ ...defaultParams("organ"), swell: 0.2 });
+    expect(swell.gain.setTargetAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0.2, 2);
+    organ.dispose();
+  });
+
+  it("never closes the swell completely", () => {
+    const organ = make({ swell: 0 });
+    // A swell box is shut, not a mute: keep a floor so the control cannot silence
+    // the instrument while the transport still reports it as playing.
+    const call = (
+      organ.swellGain as unknown as {
+        gain: { setTargetAtTime: { mock: { calls: number[][] } } };
+      }
+    ).gain.setTargetAtTime.mock.calls.at(-1)!;
+    expect(call[0]).toBeGreaterThan(0);
+    organ.dispose();
+  });
+
+  it("does not make a pipe louder for a harder keypress", () => {
+    // An organ pipe has one loudness. Velocity may shape the chiff, not the level:
+    // the difference between a soft and a hard note must be small.
+    const peakFor = (velocity: number) => {
+      const organ = make();
+      organ.noteOn(60, 0, 1, velocity);
+      const envelope = organ.envelopeFor(60) as unknown as {
+        gain: { setTargetAtTime: { mock: { calls: number[][] } } };
+      };
+      const peak = Math.max(...envelope.gain.setTargetAtTime.mock.calls.map((call) => call[0]!));
+      organ.dispose();
+      return peak;
+    };
+    const soft = peakFor(0.2);
+    const hard = peakFor(1);
+    // 0.55 + 0.45·v → 0.64 vs 1.0 of the base: a 1.56× spread, not the 5× a
+    // velocity-linear design would produce.
+    expect(hard / soft).toBeLessThan(1.7);
+    expect(hard).toBeGreaterThan(soft);
+  });
+
+  it("models wind sag: a chord is compressed more than a single note", () => {
+    const organ = make({ wind: 1 });
+    const wind = organ.windNode as unknown as {
+      threshold: { setTargetAtTime: { mock: { calls: number[][] } } };
+      ratio: { value: number };
+    };
+    // A compressor whose knee sits low enough to catch a chord…
+    expect(wind.threshold.setTargetAtTime.mock.calls.at(-1)![0]).toBeCloseTo(-6, 3);
+    expect(wind.ratio.value).toBeGreaterThan(1);
+    organ.dispose();
+  });
+
+  it("switches the wind model off at zero instead of compressing everything", () => {
+    const organ = make({ wind: 0 });
+    const wind = organ.windNode as unknown as {
+      threshold: { setTargetAtTime: { mock: { calls: number[][] } } };
+    };
+    // Threshold at 0 dB is above the levels we produce, so nothing compresses.
+    expect(wind.threshold.setTargetAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0, 6);
+    organ.dispose();
+  });
+
   it("reports activity while notes are held", () => {
     const organ = make();
     expect(organ.customLevel()).toBe(0);

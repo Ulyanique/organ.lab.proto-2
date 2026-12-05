@@ -126,6 +126,12 @@ many pipes; it is a synth, not an organ. Drawbar level maps through `drawbarGain
 off), and phase through a one-harmonic `PeriodicWave` — an `OscillatorNode` has no phase knob, so
 `phasedWave(ctx, φ)` is the only exact way to set it.
 
+**Velocity is not loudness on an organ.** A pipe speaks at one level set by its wind supply;
+how hard a key is struck cannot change that. Velocity shapes the chiff only, and the sustained
+amplitude is deliberately flattened (`0.55 + 0.45·v`, not `1·v`). The two controls that _do_
+change loudness are the swell box (shared expression gain) and the wind supply (a compressor
+standing in for shared air pressure, with makeup gain so a solo note keeps its level).
+
 **A temperament is measured against A, not against C.** Published tuning tables are chains from
 C, but an instrument is tuned from A — subtract A's own offset before applying a deviation, or
 Werckmeister III plays at A = 437 Hz and the whole organ sits 11.7 cents flat of its own table
