@@ -102,7 +102,9 @@ describe("docs/README.md", () => {
     );
     for (const note of notes) {
       expect(note).toMatch(/^[a-z0-9.-]+-\d{4}-\d{2}-\d{2}\.md$/);
-      expect(note).toMatch(/^organ\.lab\.proto-\d-/);
+      // The ecosystem token is `organ-proto-N`, matching the Drive copies and
+      // organ.lab.proto-1 — not the repository name.
+      expect(note).toMatch(/^organ-proto-\d-/);
     }
   });
 });
