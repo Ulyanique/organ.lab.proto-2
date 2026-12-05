@@ -117,6 +117,20 @@ export const SOUND_SPECS: readonly NodeSpec[] = [
         pct: true,
       },
       { kind: "slider", key: "level", label: "Уровень", min: 0, max: 1, def: 0.8, pct: true },
+      {
+        kind: "choice",
+        key: "coupler4",
+        label: "Копула 4′",
+        options: ["Выкл", "Вкл"],
+        def: 0,
+      },
+      {
+        kind: "choice",
+        key: "coupler16",
+        label: "Копула 16′",
+        options: ["Выкл", "Вкл"],
+        def: 0,
+      },
     ],
   },
   {

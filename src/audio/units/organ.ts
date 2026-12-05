@@ -68,6 +68,7 @@ export function phasedWave(ctx: BaseAudioContext, phi: number): PeriodicWave {
   return ctx.createPeriodicWave(real, imag, { disableNormalization: false });
 }
 
+/** One pipe: oscillator + gain at one harmonic of one register's pitch. */
 interface Pipe {
   readonly osc: OscillatorNode;
   readonly gain: GainNode;
@@ -82,8 +83,13 @@ interface Voice {
   midi: number | null;
   /** End time the caller asked for; only used to recycle deterministically. */
   end: number;
-  /** Id of the rank set (`barsKey`) the pipes were tuned for. */
-  readonly pipes: Pipe[];
+  /**
+   * Pipe registers. `registers[0]` is always the main set at the written pitch.
+   * `registers[1]` is the 4′ coupler (+12 semitones), `registers[2]` the 16′ coupler (−12).
+   * Inactive registers are muted (gain → 0) but keep their oscillators running,
+   * so switching a coupler on/off is pure gain automation — nothing allocated.
+   */
+  readonly registers: Pipe[][];
   readonly envelope: GainNode;
   readonly panner: StereoPannerNode;
   /**
@@ -223,44 +229,89 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.amDepth.gain.setTargetAtTime(tremulant * 0.3, now, 0.1);
     this.vibratoDepth.gain.setTargetAtTime(tremulant * 10, now, 0.1);
 
-    // A temperament change retunes sounding pipes as well: switching the tuning
-    // while a chord is held must be audible, or the control feels broken.
+    // A temperament change retunes all registers on sounding voices: switching
+    // the tuning while a chord is held must be audible, or the control feels broken.
     const temperamentKey = String(Math.round(this.num("temperament")));
     if (temperamentKey !== this.temperamentKey) {
       this.temperamentKey = temperamentKey;
       for (const voice of this.voices) {
         if (voice.midi === null) continue;
-        for (const pipe of voice.pipes) {
-          pipe.osc.frequency.setTargetAtTime(
-            this.pipeFrequency(voice.midi, pipe.harmonic),
-            now,
-            0.02,
-          );
+        for (let regIndex = 0; regIndex < voice.registers.length; regIndex += 1) {
+          const transpose = regIndex === 0 ? 0 : regIndex === 1 ? 12 : -12;
+          for (const pipe of voice.registers[regIndex]) {
+            pipe.osc.frequency.setTargetAtTime(
+              this.pipeFrequency(voice.midi, pipe.harmonic, transpose),
+              now,
+              0.02,
+            );
+          }
         }
       }
     }
 
     const raw = this.params.bars;
     const bars = Array.isArray(raw) ? raw : [];
-    const key = bars.join(",");
-    if (key === this.barsKey) return;
-    this.barsKey = key;
-    this.bars = bars;
-    // Drawbar changes are retuned live on sounding pipes: pulling a stop while a
-    // chord is held must be audible, as it is on a real organ.
-    for (const voice of this.voices) this.applyBars(voice, now);
+    const barsKey = bars.join(",");
+    if (barsKey !== this.barsKey) {
+      this.barsKey = barsKey;
+      this.bars = bars;
+      // Drawbar changes are retuned live on sounding pipes: pulling a stop while a
+      // chord is held must be audible, as it is on a real organ.
+      for (const voice of this.voices) this.applyBars(voice, now);
+    }
+
+    // Kopula on/off: activate or mute the coupler registers on sounding voices.
+    this.applyCouplers(now);
   }
 
-  /** Push the current drawbar set onto one voice's ranks. */
-  private applyBars(voice: Voice, now: number): void {
+  /** Activate or mute the 4′ / 16′ kopula registers on every sounding voice. */
+  private applyCouplers(now: number): void {
+    const coupler4On = this.num("coupler4") > 0.5;
+    const coupler16On = this.num("coupler16") > 0.5;
+    for (const voice of this.voices) {
+      if (voice.midi === null) continue;
+      // Register 1 = 4′ kopula (+12 semitones), register 2 = 16′ kopula (−12).
+      this.setRegisterGain(voice.registers[1], voice.midi, coupler4On ? 12 : null, now);
+      this.setRegisterGain(voice.registers[2], voice.midi, coupler16On ? -12 : null, now);
+    }
+  }
+
+  /** Set one register's gains to the drawbar curve when active, to 0 when muted. */
+  private setRegisterGain(
+    register: Pipe[],
+    midi: number | null,
+    transpose: number | null,
+    now: number,
+  ): void {
+    const active = transpose !== null && midi !== null;
     const ensemble = this.num("ensemble");
-    voice.pipes.forEach((pipe, rank) => {
-      const level = this.bars[rank] ?? 0;
-      if (level === pipe.level) return;
+    register.forEach((pipe, rank) => {
+      const level = active ? (this.bars[rank] ?? 0) : 0;
+      if (level === pipe.level && !active) return;
       pipe.level = level;
       pipe.gain.gain.setTargetAtTime(drawbarGain(level) * 0.13, now, 0.03);
-      pipe.osc.detune.setTargetAtTime(pipeDetune(rank, ensemble), now, 0.05);
+      if (active) {
+        pipe.osc.detune.setTargetAtTime(pipeDetune(rank, ensemble), now, 0.05);
+      }
     });
+  }
+
+  /** Push the current drawbar set onto one voice's ranks, across all active registers. */
+  private applyBars(voice: Voice, now: number): void {
+    const ensemble = this.num("ensemble");
+    for (let regIndex = 0; regIndex < voice.registers.length; regIndex += 1) {
+      const transpose = regIndex === 0 ? 0 : regIndex === 1 ? 12 : -12;
+      const active = transpose === 0 || this.num(regIndex === 1 ? "coupler4" : "coupler16") > 0.5;
+      voice.registers[regIndex].forEach((pipe, rank) => {
+        const level = active ? (this.bars[rank] ?? 0) : 0;
+        if (level === pipe.level && !active) return;
+        pipe.level = level;
+        pipe.gain.gain.setTargetAtTime(drawbarGain(level) * 0.13, now, 0.03);
+        if (active) {
+          pipe.osc.detune.setTargetAtTime(pipeDetune(rank, ensemble), now, 0.05);
+        }
+      });
+    }
   }
 
   /** The temperament currently selected by the `temperament` choice param. */
@@ -274,13 +325,40 @@ export class OrganUnit extends Unit implements NoteReceiver {
    *
    * The 8′ rank sounds an octave below the written note, so the temperament is
    * applied to the note first and the footage factor after — tuning is a property
-   * of the pipe's pitch, not of the rank.
+   * of the pipe's pitch, not of the rank. `transpose` shifts the written note by
+   * semitones: +12 for the 4′ coupler, −12 for the 16′ coupler.
    */
-  private pipeFrequency(midi: number, harmonic: number): number {
-    return (frequencyIn(midi, this.temperament) / 2) * harmonic;
+  private pipeFrequency(midi: number, harmonic: number, transpose: number = 0): number {
+    return (frequencyIn(midi + transpose, this.temperament) / 2) * harmonic;
   }
 
-  /** Build a voice: one pipe per drawbar rank, all of them always present. */
+  /** Build one register: one pipe per drawbar rank, all always present. Pipes are not yet connected to an envelope. */
+  private buildRegister(): Pipe[] {
+    return HARMONICS.map((harmonic, rank) => {
+      const osc = this.ctx.createOscillator();
+      // Each rank starts at its own phase, so the attack does not sum into a click
+      // and the ranks do not line up into one fat oscillator.
+      osc.setPeriodicWave(this.waves[rank] ?? phasedWave(this.ctx, pipePhase(rank)));
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(gain);
+      osc.frequency.value = 220;
+      osc.detune.value = pipeDetune(rank, this.num("ensemble"));
+      this.vibratoDepth.connect(osc.detune);
+      osc.start();
+      return { osc, gain, harmonic, level: 0 };
+    });
+  }
+
+  /** Connect one register's pipes to the voice envelope, muted if `silent`. */
+  private connectRegister(register: Pipe[], envelope: GainNode, silent: boolean): void {
+    for (const pipe of register) {
+      pipe.gain.connect(envelope);
+      if (silent) pipe.gain.gain.value = 0;
+    }
+  }
+
+  /** Build a voice: three registers (main, 4′ coupler, 16′ coupler), sharing one envelope, pan and chiff. */
   private createVoice(): Voice {
     const ctx = this.ctx;
     const envelope = ctx.createGain();
@@ -290,21 +368,10 @@ export class OrganUnit extends Unit implements NoteReceiver {
     envelope.connect(panner);
     panner.connect(this.bus);
 
-    const pipes: Pipe[] = HARMONICS.map((harmonic, rank) => {
-      const osc = ctx.createOscillator();
-      // Each rank starts at its own phase, so the attack does not sum into a click
-      // and the ranks do not line up into one fat oscillator.
-      osc.setPeriodicWave(this.waves[rank] ?? phasedWave(ctx, pipePhase(rank)));
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      osc.connect(gain);
-      gain.connect(envelope);
-      osc.frequency.value = 220;
-      osc.detune.value = pipeDetune(rank, this.num("ensemble"));
-      this.vibratoDepth.connect(osc.detune);
-      osc.start();
-      return { osc, gain, harmonic, level: 0 };
-    });
+    const registers: Pipe[][] = [this.buildRegister(), this.buildRegister(), this.buildRegister()];
+    this.connectRegister(registers[0], envelope, false); // main: sounds
+    this.connectRegister(registers[1], envelope, true); // 4′ coupler: muted until kopula on
+    this.connectRegister(registers[2], envelope, true); // 16′ coupler: muted until kopula on
 
     const chiffSource = ctx.createBufferSource();
     chiffSource.buffer = this.host.noise;
@@ -319,7 +386,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
     chiffGain.connect(panner);
     chiffSource.start();
 
-    return { midi: null, end: 0, pipes, envelope, panner, chiffSource, chiffBand, chiffGain };
+    return { midi: null, end: 0, registers, envelope, panner, chiffSource, chiffBand, chiffGain };
   }
 
   /**
@@ -381,12 +448,26 @@ export class OrganUnit extends Unit implements NoteReceiver {
 
     voice.panner.pan.value = this.rng.range(-0.4, 0.4);
     const ensemble = this.num("ensemble");
-    voice.pipes.forEach((pipe, rank) => {
-      pipe.osc.frequency.setValueAtTime(this.pipeFrequency(midi, pipe.harmonic), start);
-      pipe.osc.detune.setValueAtTime(pipeDetune(rank, ensemble), start);
-      pipe.gain.gain.cancelScheduledValues(start);
-      pipe.gain.gain.setValueAtTime(drawbarGain(this.bars[rank] ?? 0) * 0.13, start);
-    });
+    const coupler4On = this.num("coupler4") > 0.5;
+    const coupler16On = this.num("coupler16") > 0.5;
+    for (let regIndex = 0; regIndex < voice.registers.length; regIndex += 1) {
+      const transpose = regIndex === 0 ? 0 : regIndex === 1 ? 12 : -12;
+      const active = regIndex === 0 || (regIndex === 1 ? coupler4On : coupler16On);
+      voice.registers[regIndex].forEach((pipe, rank) => {
+        if (active) {
+          pipe.osc.frequency.setValueAtTime(
+            this.pipeFrequency(midi + transpose, pipe.harmonic),
+            start,
+          );
+          pipe.osc.detune.setValueAtTime(pipeDetune(rank, ensemble), start);
+          pipe.gain.gain.cancelScheduledValues(start);
+          pipe.gain.gain.setValueAtTime(drawbarGain(this.bars[rank] ?? 0) * 0.13, start);
+        } else {
+          pipe.gain.gain.cancelScheduledValues(start);
+          pipe.gain.gain.setValueAtTime(0, start);
+        }
+      });
+    }
     this.applyBars(voice, start);
 
     // Start from *silence*, not from `.value`: the fake (and a suspended
@@ -440,9 +521,9 @@ export class OrganUnit extends Unit implements NoteReceiver {
     return this.temperament.id;
   }
 
-  /** Number of pipes a voice carries, for tests and telemetry. */
+  /** Number of pipes per register (one per drawbar rank), for tests and telemetry. */
   get ranks(): number {
-    return this.voices[0]?.pipes.length ?? HARMONICS.length;
+    return this.voices[0]?.registers[0]?.length ?? HARMONICS.length;
   }
 
   /** Voices currently holding or releasing a note. */
@@ -460,15 +541,17 @@ export class OrganUnit extends Unit implements NoteReceiver {
     return this.voices.find((voice) => voice.midi === midi)?.chiffGain ?? null;
   }
 
-  /** Pipe frequencies of the voice holding `midi`, in drawbar order. */
+  /** Pipe frequencies of the voice holding `midi`, main register, in drawbar order. */
   pipeFrequenciesFor(midi: number): readonly (number | null)[] {
     const voice = this.voices.find((candidate) => candidate.midi === midi);
-    return (voice?.pipes ?? []).map((pipe) => pipe.osc.frequency.value ?? null);
+    return (voice?.registers[0] ?? []).map((pipe) => pipe.osc.frequency.value ?? null);
   }
 
-  /** Gain nodes of the ranks, in drawbar order, for the voice holding `midi`. */
+  /** Gain nodes of the ranks, main register, in drawbar order, for the voice holding `midi`. */
   pipeGainsFor(midi: number): readonly GainNode[] {
-    return (this.voices.find((voice) => voice.midi === midi)?.pipes ?? []).map((p) => p.gain);
+    return (this.voices.find((voice) => voice.midi === midi)?.registers[0] ?? []).map(
+      (p) => p.gain,
+    );
   }
 
   override customLevel(): number {
@@ -482,19 +565,21 @@ export class OrganUnit extends Unit implements NoteReceiver {
       /* already stopped */
     }
     for (const voice of this.voices) {
-      for (const pipe of voice.pipes) {
-        try {
-          this.vibratoDepth.disconnect(pipe.osc.detune);
-        } catch {
-          /* already disconnected */
+      for (const register of voice.registers) {
+        for (const pipe of register) {
+          try {
+            this.vibratoDepth.disconnect(pipe.osc.detune);
+          } catch {
+            /* already disconnected */
+          }
+          try {
+            pipe.osc.stop();
+          } catch {
+            /* already stopped */
+          }
+          pipe.osc.disconnect();
+          pipe.gain.disconnect();
         }
-        try {
-          pipe.osc.stop();
-        } catch {
-          /* already stopped */
-        }
-        pipe.osc.disconnect();
-        pipe.gain.disconnect();
       }
       try {
         voice.chiffSource.stop();

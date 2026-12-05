@@ -288,10 +288,12 @@ describe("OrganUnit — one rank, one pipe", () => {
     // The retune glides (`setTargetAtTime`) so switching tuning does not click.
     const voice = (
       organ as unknown as {
-        voices: { midi: number | null; pipes: { osc: FakeOscillator }[] }[];
+        voices: { midi: number | null; registers: { osc: FakeOscillator }[][] }[];
       }
     ).voices.find((candidate) => candidate.midi === 60)!;
-    expect(voice.pipes[0]!.osc.frequency.setTargetAtTime.mock.calls.length).toBeGreaterThan(0);
+    expect(voice.registers[0]![0]!.osc.frequency.setTargetAtTime.mock.calls.length).toBeGreaterThan(
+      0,
+    );
     // …and the pitch really moved: compare the new tuning against the old one
     // *before* switching back, or the assertion compares a value to itself.
     const afterSwitch = organ.pipeFrequenciesFor(60)[2]!;
@@ -299,6 +301,100 @@ describe("OrganUnit — one rank, one pipe", () => {
     // Pythagorean C sits 5.865 cents *below* equal C once A is anchored at 440
     // (the sign is easy to get backwards — this assertion was written wrong first).
     expect(afterSwitch / before).toBeCloseTo(Math.pow(2, -5.865 / 1200), 3);
+    organ.dispose();
+  });
+
+  it("kopula 4′ sounds the same ranks an octave above", () => {
+    const organ = make({ coupler4: 1 });
+    organ.noteOn(60, 0, 1, 1);
+    // Register 1 is the 4′ kopula: frequencies are midi+12 = 72, i.e. 2× the main register.
+    const mainFreqs = organ.pipeFrequenciesFor(60);
+    const voice = (
+      organ as unknown as {
+        voices: { midi: number | null; registers: { osc: FakeOscillator }[][] }[];
+      }
+    ).voices.find((candidate) => candidate.midi === 60)!;
+    const kopulaFreqs = voice.registers[1]!.map((pipe) => pipe.osc.frequency.value);
+    for (let rank = 0; rank < HARMONICS.length; rank += 1) {
+      expect(kopulaFreqs[rank]!).toBeCloseTo((mainFreqs[rank] as number) * 2, 6);
+    }
+    organ.dispose();
+  });
+
+  it("kopula 16′ sounds the same ranks an octave below", () => {
+    const organ = make({ coupler16: 1 });
+    organ.noteOn(60, 0, 1, 1);
+    // Register 2 is the 16′ kopula: frequencies are midi-12 = 48, i.e. ½ the main register.
+    const mainFreqs = organ.pipeFrequenciesFor(60);
+    const voice = (
+      organ as unknown as {
+        voices: { midi: number | null; registers: { osc: FakeOscillator }[][] }[];
+      }
+    ).voices.find((candidate) => candidate.midi === 60)!;
+    const kopulaFreqs = voice.registers[2]!.map((pipe) => pipe.osc.frequency.value);
+    for (let rank = 0; rank < HARMONICS.length; rank += 1) {
+      expect(kopulaFreqs[rank]!).toBeCloseTo((mainFreqs[rank] as number) / 2, 6);
+    }
+    organ.dispose();
+  });
+
+  it("kopula registers are muted when the kopula is off", () => {
+    const organ = make({ coupler4: 0, coupler16: 0 });
+    organ.noteOn(60, 0, 1, 1);
+    const voice = (
+      organ as unknown as {
+        voices: {
+          midi: number | null;
+          registers: { gain: { gain: { setValueAtTime: { mock: { calls: number[][] } } } } }[][];
+        }[];
+      }
+    ).voices.find((candidate) => candidate.midi === 60)!;
+    // Both coupler registers start muted (gain → 0).
+    for (const regIndex of [1, 2]) {
+      for (const pipe of voice.registers[regIndex]!) {
+        const last = pipe.gain.gain.setValueAtTime.mock.calls.at(-1)!;
+        expect(last[0]).toBe(0);
+      }
+    }
+    organ.dispose();
+  });
+
+  it("activates kopula registers on sounding voices when switched on", () => {
+    const organ = make({ coupler4: 0, coupler16: 0 });
+    organ.noteOn(60, 0, 4, 1);
+    const voice = (
+      organ as unknown as {
+        voices: {
+          midi: number | null;
+          registers: { gain: { gain: { setTargetAtTime: { mock: { calls: number[][] } } } } }[][];
+        }[];
+      }
+    ).voices.find((candidate) => candidate.midi === 60)!;
+    const before = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.length;
+
+    organ.setParams({ ...defaultParams("organ"), coupler4: 1 });
+
+    const after = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.length;
+    expect(after).toBeGreaterThan(before);
+    // The newly activated register aims at an audible drawbar level, not silence.
+    const last = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.at(-1)!;
+    expect(last[0]).toBeGreaterThan(0);
+    organ.dispose();
+  });
+
+  it("allocates zero audio nodes per note even with both kopulas on", () => {
+    const organ = make({ coupler4: 1, coupler16: 1, chiff: 0.5, ensemble: 1 });
+    const snapshot = () => ({
+      oscillators: fake.createOscillator.mock.calls.length,
+      gains: fake.createGain.mock.calls.length,
+      panners: fake.createStereoPanner.mock.calls.length,
+      filters: fake.createBiquadFilter.mock.calls.length,
+      sources: fake.createBufferSource.mock.calls.length,
+    });
+    const before = snapshot();
+    for (let index = 0; index < 64; index += 1)
+      organ.noteOn(48 + (index % 24), index * 0.25, 0.5, 0.7);
+    expect(snapshot()).toEqual(before);
     organ.dispose();
   });
 
