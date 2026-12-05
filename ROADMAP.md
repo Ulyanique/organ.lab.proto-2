@@ -57,7 +57,11 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       dependency-free on purpose: the session reads a link during `useState` init, where an
       async `CompressionStream` cannot be awaited. Old plain-JSON links still open
       (`src/graph/lz.ts`, reader path in `parseLink`).
-- [ ] **Patch library** in localStorage with named slots and thumbnails.
+- [x] **Patch library** in localStorage — named slots with schematic thumbnails, load /
+      replace / rename / delete, 24-slot and 64 kB-per-slot caps so one runaway patch cannot
+      break autosave. Slots are deliberate saves _beside_ the autosaved document, so opening
+      a slot never means losing the current edit (`src/graph/library.ts`,
+      `PatchLibrary.tsx`).
 - [ ] Schema migration framework (`v1 → v2 → …`) with fixture-based tests.
 
 ## v1.3 — Musical depth

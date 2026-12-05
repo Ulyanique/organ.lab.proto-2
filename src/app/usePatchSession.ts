@@ -17,6 +17,16 @@ import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
 import { EMPTY_SELECTION, prune, type Selection } from "../ui/lib/selection";
 import { snapPoint } from "../ui/lib/viewport";
+import {
+  findSlot,
+  readLibrary,
+  removeSlot,
+  renameSlot,
+  saveSlot,
+  summarize,
+  writeLibrary,
+  type PatchSlot,
+} from "../graph/library";
 import { useEngineStatus } from "../ui/hooks/useEngineStatus";
 import { usePatchHistory } from "../ui/hooks/usePatchHistory";
 import { useViewport } from "../ui/hooks/useViewport";
@@ -252,6 +262,79 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [replaceGraph],
   );
 
+  /**
+   * Patch library: deliberate saves that live beside the autosaved document.
+   *
+   * Read once on mount (storage is synchronous by contract) and written back on
+   * every mutation, so a reload never loses a save that the UI already confirmed.
+   */
+  const [library, setLibrary] = useState<PatchSlot[]>(() => readLibrary(window.localStorage));
+  const librarySummaries = useMemo(() => summarize(library), [library]);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+  const libraryBodies = useMemo(() => new Map(library.map((slot) => [slot.id, slot])), [library]);
+
+  const commitLibrary = useCallback((next: PatchSlot[]): boolean => {
+    const written = writeLibrary(window.localStorage, next);
+    if (!written.ok) {
+      setLibraryError(written.message);
+      return false;
+    }
+    setLibraryError(null);
+    setLibrary(next);
+    return true;
+  }, []);
+
+  const saveToLibrary = useCallback(
+    (name: string, replaceId?: string) => {
+      const result = saveSlot(library, { name, graph, replaceId });
+      if (!result.ok) {
+        setLibraryError(result.message);
+        return;
+      }
+      if (commitLibrary(result.value)) {
+        setNotice(replaceId ? `Слот «${name}» обновлён` : `Патч сохранён: «${name}»`);
+      }
+    },
+    [commitLibrary, graph, library],
+  );
+
+  const loadFromLibrary = useCallback(
+    (id: string) => {
+      const slot = findSlot(library, id);
+      if (!slot) {
+        setLibraryError("Слот не найден");
+        return;
+      }
+      replaceGraph(slot.graph);
+      setNotice(`Открыт слот «${slot.name}»`);
+    },
+    [library, replaceGraph],
+  );
+
+  const renameLibrarySlot = useCallback(
+    (id: string, name: string) => {
+      const result = renameSlot(library, id, name);
+      if (!result.ok) {
+        setLibraryError(result.message);
+        return;
+      }
+      commitLibrary(result.value);
+    },
+    [commitLibrary, library],
+  );
+
+  const deleteLibrarySlot = useCallback(
+    (id: string) => {
+      const result = removeSlot(library, id);
+      if (!result.ok) {
+        setLibraryError(result.message);
+        return;
+      }
+      if (commitLibrary(result.value)) setNotice("Слот удалён");
+    },
+    [commitLibrary, library],
+  );
+
   const [notice, setNotice] = useState<string | null>(null);
   const flashNotice = useCallback((message: string) => setNotice(message), []);
   useEffect(() => {
@@ -270,6 +353,13 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     selectAll,
     focusNode,
     copySelectionToClipboard,
+    library: librarySummaries,
+    libraryBodies,
+    libraryError,
+    saveToLibrary,
+    loadFromLibrary,
+    renameLibrarySlot,
+    deleteLibrarySlot,
     pasteClipboard,
     duplicateSelection,
     pasteFromSystem,

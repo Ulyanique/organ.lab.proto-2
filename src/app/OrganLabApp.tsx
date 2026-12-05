@@ -6,6 +6,7 @@ import { NodePalette } from "../ui/components/NodePalette";
 import { PatchCanvas } from "../ui/components/PatchCanvas";
 import { CommandPalette } from "../ui/components/CommandPalette";
 import { HistoryControls } from "../ui/components/HistoryControls";
+import { LibraryControls } from "../ui/components/LibraryControls";
 import { PatchTransferBar } from "../ui/components/PatchTransferBar";
 import { StatusBar } from "../ui/components/StatusBar";
 import type { Command } from "../ui/lib/commands";
@@ -170,6 +171,18 @@ export function OrganLabApp() {
             onClose={() => setHistoryOpen(false)}
             onUndo={history.undo}
             onRedo={history.redo}
+          />
+        }
+        library={
+          <LibraryControls
+            slots={session.library}
+            bodies={session.libraryBodies}
+            error={session.libraryError}
+            onSaveNew={(name) => session.saveToLibrary(name)}
+            onReplace={(id, name) => session.saveToLibrary(name, id)}
+            onLoad={session.loadFromLibrary}
+            onRename={session.renameLibrarySlot}
+            onDelete={session.deleteLibrarySlot}
           />
         }
         transfer={

@@ -13,6 +13,16 @@ are generated from those changesets.
 
 ### Added
 
+- **Patch library** — named slots in `localStorage` (`src/graph/library.ts`). Save the
+  current patch under a name, then open, overwrite, rename or delete it from a popover in
+  the header; each slot shows a schematic SVG thumbnail (`PatchThumbnail`), its node/cable
+  count and a relative age. Slots are *deliberate* saves beside the autosaved document, so
+  opening one never silently discards the work in progress. Bounded on purpose: 24 slots,
+  64 kB per slot, names normalised and capped at 48 characters. Every read is validated —
+  one corrupt slot is dropped and reported, the rest of the shelf survives; a full quota
+  surfaces as an `alert` instead of a lost click. Storage is the same `KeyValueStorage`
+  contract the autosave uses, so the whole layer is tested against an in-memory fake
+  (`tests/fakes/storage.ts`) including quota failures.
 - **`docs/README.md` — the documentation index**, and it is enforced: a new test
   (`tests/docs/docs-index.test.ts`) fails when a document is missing from the index, when a
   relative link dangles anywhere under `docs/`, or when an exchange note violates the LABS

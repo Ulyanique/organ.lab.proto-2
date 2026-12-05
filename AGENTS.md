@@ -61,6 +61,7 @@ src/
     actions.ts          # PatchAction union + reducer over mutations
     persistence.ts      # versioned document, storage load/save, sanitising
     clipboard.ts        # selection snapshot → JSON → paste with fresh ids (pure)
+    library.ts          # named patch slots: validate, cap, save/rename/remove (pure)
     presets.ts          # factory patches
   audio/
     types.ts            # BeatSource / ContextSource / NoteReceiver contracts
@@ -109,6 +110,13 @@ uses — do not hard-code pixel sizes elsewhere.
 The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESETS` and
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
+
+**The patch library never competes with autosave.** `src/graph/library.ts` writes its own
+key (`organum-infinitum:library:v1`) and the working document keeps autosaving to
+`organum-infinitum:v2`, so a slot operation can fail without touching the user's current
+patch. Keep the caps (`MAX_SLOTS`, `MAX_SLOT_BYTES`): an unbounded library fills the origin
+quota and takes autosave down with it. Reads must stay permissive per slot and strict per
+graph — losing an entire shelf because one entry was corrupt is the failure mode to avoid.
 
 **Documentation is part of the build.** `docs/README.md` is the index; it is verified by
 `tests/docs/docs-index.test.ts`, which fails when a document is missing from the index, when

@@ -294,6 +294,174 @@ describe("OrganLabApp", () => {
     });
   });
 
+  describe("patch library", () => {
+    const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
+    const countNodes = () =>
+      Number(/Узлов (\d+)/.exec(screen.getByText(/Узлов \d+/).textContent)![1]);
+
+    const openLibrary = async () => {
+      await userEvent.click(screen.getByRole("button", { name: /^Библиотека/ }));
+      return screen.getByRole("dialog", { name: "Библиотека патчей" });
+    };
+
+    const saveAs = async (name: string) => {
+      const panel = await openLibrary();
+      const input = screen.getByRole("textbox", { name: "Имя нового слота" });
+      await userEvent.clear(input);
+      await userEvent.type(input, name);
+      await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+      return panel;
+    };
+
+    it("starts empty and says so", async () => {
+      render(<OrganLabApp />);
+      const panel = await openLibrary();
+      expect(panel).toHaveTextContent("Пока пусто");
+      expect(panel).toHaveTextContent("0/24");
+    });
+
+    it("saves the current patch under a name and shows its thumbnail and stats", async () => {
+      render(<OrganLabApp />);
+      await saveAs("Моя крипта");
+
+      await waitFor(() => expect(screen.getByText("Моя крипта")).toBeInTheDocument());
+      expect(screen.getByRole("img", { name: "Схема «Моя крипта»" })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Патч сохранён: «Моя крипта»");
+      expect(screen.getByRole("dialog")).toHaveTextContent("1/24");
+    });
+
+    it("survives a reload (storage round-trip through the app)", async () => {
+      const first = render(<OrganLabApp />);
+      await saveAs("Переживёт перезагрузку");
+      await waitFor(() => expect(screen.getByText("Переживёт перезагрузку")).toBeInTheDocument());
+      first.unmount();
+
+      render(<OrganLabApp />);
+      await openLibrary();
+      expect(screen.getByText("Переживёт перезагрузку")).toBeInTheDocument();
+    });
+
+    it("opens a saved slot back onto the canvas", async () => {
+      render(<OrganLabApp />);
+      const original = countNodes();
+      await saveAs("Снимок");
+
+      // Change the working patch: delete one node, then load the slot back.
+      act(() => {
+        fireEvent.keyDown(window, { key: "a", ctrlKey: true });
+      });
+      await waitFor(() => expect(screen.getByText(/Выбрано \d+/)).toBeInTheDocument());
+      act(() => {
+        fireEvent.keyDown(window, { key: "Delete" });
+      });
+      await waitFor(() => expect(nodeEls().length).toBe(0));
+
+      await userEvent.click(await screen.findByRole("button", { name: "Открыть" }));
+      await waitFor(() => expect(nodeEls().length).toBe(original));
+      expect(screen.getByRole("status")).toHaveTextContent("Открыт слот «Снимок»");
+    });
+
+    it("replaces a slot with the current patch", async () => {
+      render(<OrganLabApp />);
+      await saveAs("Живой");
+      await userEvent.click(screen.getByRole("button", { name: "Закрыть библиотеку" }));
+
+      const before = countNodes();
+      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await waitFor(() => expect(countNodes()).toBe(before + 1));
+
+      await openLibrary();
+      await userEvent.click(screen.getByRole("button", { name: "Заменить" }));
+      await waitFor(() =>
+        expect(screen.getByRole("status")).toHaveTextContent("Слот «Живой» обновлён"),
+      );
+      // Still one slot, now describing the bigger patch.
+      expect(screen.getByRole("dialog")).toHaveTextContent("1/24");
+      const row = screen.getByText("Живой").closest("li")!;
+      expect(row).toHaveTextContent(`${before + 1} уз.`);
+    });
+
+    it("renames a slot and refuses an empty name", async () => {
+      render(<OrganLabApp />);
+      await saveAs("Старое имя");
+
+      await userEvent.click(screen.getByRole("button", { name: "Переименовать «Старое имя»" }));
+      const field = screen.getByRole("textbox", { name: "Новое имя для «Старое имя»" });
+      await userEvent.clear(field);
+      await userEvent.type(field, "Новое имя{Enter}");
+
+      await waitFor(() => expect(screen.getByText("Новое имя")).toBeInTheDocument());
+      expect(screen.queryByText("Старое имя")).not.toBeInTheDocument();
+    });
+
+    it("deletes a slot only after confirmation", async () => {
+      render(<OrganLabApp />);
+      await saveAs("Удаляемый");
+
+      await userEvent.click(screen.getByRole("button", { name: "Удалить «Удаляемый»" }));
+      expect(screen.getByText("Удаляемый")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Отмена" }));
+      expect(screen.getByText("Удаляемый")).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: "Удалить «Удаляемый»" }));
+      await userEvent.click(screen.getByRole("button", { name: "Точно удалить" }));
+      await waitFor(() => expect(screen.queryByText("Удаляемый")).not.toBeInTheDocument());
+      expect(screen.getByRole("status")).toHaveTextContent("Слот удалён");
+      expect(screen.getByRole("dialog")).toHaveTextContent("0/24");
+    });
+
+    it("closes on Escape and on an outside click", async () => {
+      render(<OrganLabApp />);
+      await openLibrary();
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Библиотека патчей" })).not.toBeInTheDocument(),
+      );
+
+      await openLibrary();
+      fireEvent.pointerDown(document.body);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "Библиотека патчей" })).not.toBeInTheDocument(),
+      );
+    });
+
+    it("keeps the library popover open on a second trigger click", async () => {
+      render(<OrganLabApp />);
+      await openLibrary();
+      fireEvent.pointerDown(screen.getByRole("button", { name: /^Библиотека/ }));
+      expect(screen.getByRole("dialog", { name: "Библиотека патчей" })).toBeInTheDocument();
+    });
+
+    it("does not save a blank name", async () => {
+      render(<OrganLabApp />);
+      const panel = await openLibrary();
+      const input = screen.getByRole("textbox", { name: "Имя нового слота" });
+      await userEvent.clear(input);
+      expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+      expect(panel).toHaveTextContent("0/24");
+    });
+
+    it("reports a quota failure instead of losing the click silently", async () => {
+      render(<OrganLabApp />);
+      await saveAs("Про запас");
+      await waitFor(() => expect(screen.getByText("Про запас")).toBeInTheDocument());
+      await userEvent.click(screen.getByRole("button", { name: "Закрыть библиотеку" }));
+
+      // Fill the origin quota: the write must fail loudly, not silently.
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => {
+        throw new DOMException("quota exceeded", "QuotaExceededError");
+      };
+      try {
+        await saveAs("Второй");
+        expect(screen.getByRole("alert")).toHaveTextContent("места");
+      } finally {
+        Storage.prototype.setItem = setItem;
+      }
+    });
+  });
+
   describe("undo history UI", () => {
     const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
 

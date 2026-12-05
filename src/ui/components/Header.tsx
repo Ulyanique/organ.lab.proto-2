@@ -13,6 +13,8 @@ interface HeaderProps {
   transfer?: ReactNode;
   /** Undo/redo affordances; rendered as a pair with the history popover. */
   history?: ReactNode;
+  /** Patch library affordances (save / open named slots). */
+  library?: ReactNode;
 }
 
 /** Top bar: brand, preset switcher, transport clock and play/stop. */
@@ -25,6 +27,7 @@ export function Header({
   onToggleTransport,
   transfer,
   history,
+  library,
 }: HeaderProps) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-7 border-b border-[#222228] px-4">
@@ -53,6 +56,7 @@ export function Header({
 
       <div className="ml-auto flex items-center gap-5">
         {history}
+        {library}
         {transfer}
         <span className="text-[11px] tabular-nums tracking-[0.1em] text-[#80808a]">
           {formatClock(elapsed)}

@@ -51,6 +51,10 @@ npm run dev        # http://localhost:5173
 - **Click a node** to select it, **Shift+click** to extend, **Shift+drag** on empty canvas to
   marquee-select, **Ctrl/Cmd+A** to select all. **↑↓←→** nudges the selection (Shift = 24 px),
   **Delete** removes it — each gesture is one undo step.
+- **Библиотека** — named slots in the header: save the current patch under a name, reopen,
+  overwrite, rename or delete it. Each slot shows a schematic thumbnail and its size; the
+  working patch keeps autosaving separately, so opening a slot never destroys the current
+  edit.
 - **↶ / ↷ in the header** — undo and redo, with a tooltip that names the step;
   **История** opens a popover listing recent undo and redo steps. Shortcuts stay
   `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z`.
