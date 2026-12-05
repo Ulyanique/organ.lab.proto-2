@@ -67,6 +67,20 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 ---
 
+## v1.6 — LABS interoperability
+
+- [ ] **Agree the patch exchange envelope with `organ.lab.proto-1`** (`INTEROPERABILITY.md`
+      in LABS): common `{format, version, graph, meta}` + sanitiser + migration, proven by
+      golden fixtures both projects can open.
+- [ ] **Align the RNG seed contract** with `labs-rng` (seed range, default test seed,
+      adapters) without changing existing seeds.
+- [ ] **Adopt `labs-export`** for file naming/download and `labs-visual` +
+      `BROWSER-TESTING.md` for visual smoke instead of local scripts.
+- [ ] **Give back**: publish the fake WebAudio harness and the look-ahead scheduler as
+      candidate LABS packages; keep the coverage ratchet in `standards/quality`.
+- [ ] Keep `docs/labs.md` adoption status honest per profile after every release, with
+      evidence (commit, tests, checks).
+
 ## Engineering guardrails
 
 These are standing commitments, reviewed every release:

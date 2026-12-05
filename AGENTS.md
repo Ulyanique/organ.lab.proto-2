@@ -39,6 +39,11 @@ is a bug. `src/ui` may import from `core` for helpers, but never reach back into
 6. **Every behaviour gets a test.** New pure logic → unit test. New UI interaction →
    component test. New engine path → test against `tests/fakes/audioContext.ts`.
 7. **No regressions in the quality gate.** `npm run verify` must pass before a PR.
+8. **Reuse before you invent.** This project lives in the LABS ecosystem (§13): check
+   `docs/labs.md`, the sibling `organ.lab.proto-1` and the LABS canon before writing
+   shared mechanics (RNG, tokens, export/import, patch format, visual checks).
+9. **Never write into `.github/workflows/`.** CI lives at
+   `.github/workflows-updates/ci.yml`; activation is a manual owner step (§13).
 
 ---
 
@@ -163,6 +168,10 @@ npm run verify          # typecheck + lint + coverage
   released sections.
 - Commit messages: Conventional Commits (`feat:`, `fix:`, `perf:`, `refactor:`, `test:`,
   `docs:`, `chore:`).
+- **CI workflow files are never committed to `.github/workflows/`.** The pipeline lives at
+  `.github/workflows-updates/ci.yml` and the repository owner moves it into place by hand
+  (see `docs/ci/README.md`). This is both a token-permission constraint and a deliberate
+  activation gate — do not "helpfully" relocate it.
 
 ---
 
@@ -200,3 +209,59 @@ A change is done when:
 - [ ] A changeset exists for user-facing changes.
 - [ ] Docs (`README.md`, `ROADMAP.md`) are updated if the public surface changed.
 - [ ] No new `any`, no upward imports, no duplicated layout constants.
+- [ ] Shared mechanics were checked against LABS first; anything reusable is reported
+      back as a contribution (§13).
+- [ ] Nothing was added to `.github/workflows/`; CI edits went to
+      `.github/workflows-updates/ci.yml`.
+- [ ] If the change affects the ecosystem (patch format, RNG contract, shared
+      practices), an exchange note in `docs/exchange/` describes it.
+
+---
+
+## 13. LABS ecosystem
+
+**Organum Infinitum is a LABS project.** LABS (Google Drive folder `arena.ai/LABS`) is
+the shared ecosystem this repository and its sibling
+[`organ.lab.proto-1`](https://github.com/Ulyanique/organ.lab.proto-1) belong to, next to
+`parts.lab.proto-*` and `mat.lab.proto-*`. The full agreement, adoption table and
+contribution list live in [`docs/labs.md`](./docs/labs.md); the rationale is
+[ADR-0004](./docs/adr/0004-labs-ecosystem.md).
+
+Contract in short:
+
+1. **The Drive canon is the source of truth.** `docs/labs.md` is a projection, not a
+   competing copy. If a local copy and the canon disagree, that is a merge task — never a
+   reason to invent a local variant.
+2. **Exchange experience, regularly.** Notes are named
+   `<project>-<topic>-<date>.md`, stored flat in the Drive folder and mirrored in
+   [`docs/exchange/`](./docs/exchange/). Talk to proto-1 first: same stack, same problem.
+3. **Participate in improving the ecosystem.** Ecosystem-wide proposals (standards,
+   packages, practices, quality profiles) are welcome. Draft them in `IDEAS.md` (Drive)
+   plus an exchange note; until the canon owners agree they stay _working proposals_ —
+   that is a normal state, not a rejection.
+4. **Reuse first.** RNG (`labs-rng`), tokens (`labs-ui-tokens`), export (`labs-export`),
+   visual checks (`labs-visual`, `BROWSER-TESTING.md`), patch exchange
+   (`INTEROPERABILITY.md`), template (`labs-template`) — look there before coding. A
+   local implementation is fine when it honours the same contract and states its limits.
+5. **Evidence over claims.** Adoption is reported per profile with evidence from this
+   repo (commit, tests, checks). Being listed in `PARTICIPANTS.md` is a claim, not a
+   confirmation by neighbours.
+6. **Give back.** Proven here: the fake WebAudio harness (`tests/fakes/audioContext.ts`),
+   the worker look-ahead scheduler (`src/audio/clockWorker.ts`), idempotent
+   `reconcile()`, coverage ratchet, versioned persistence with migration.
+
+Practical consequences for a change:
+
+- A new shared mechanic starts with a LABS/proto-1 check written into the PR description.
+- A change to the **patch document format**, the **RNG contract** or another
+  cross-project contract needs an exchange note and, if it breaks compatibility, a
+  version bump of the document plus a migration path.
+- Never rename or "fix" another project's text inside our docs; propose it via exchange.
+
+### CI file location (standing rule)
+
+`.github/workflows/ci.yml` **must always be kept at
+`.github/workflows-updates/ci.yml`** in this repository. The owner moves it into
+`.github/workflows/` manually when the pipeline should run. Never commit anything into
+`.github/workflows/` (the automation token has no `workflows` permission — the push is
+rejected), and never duplicate the file in both places.

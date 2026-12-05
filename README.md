@@ -10,6 +10,9 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
   replayed exactly.
 - **Safe persistence.** Patches autosave to `localStorage` as a versioned, schema-validated
   document.
+- **Part of LABS.** The project belongs to the [LABS](./docs/labs.md) ecosystem together
+  with its sibling [organ.lab.proto-1](https://github.com/Ulyanique/organ.lab.proto-1) and
+  exchanges solutions instead of reinventing them.
 
 ![status](https://img.shields.io/badge/build-passing-brightgreen)
 ![coverage](https://img.shields.io/badge/coverage-92%25-brightgreen)
@@ -92,7 +95,37 @@ Key design decisions:
 - **Everything at a boundary is validated.** `localStorage` and future imports pass
   through zod before touching the store.
 
-Read [`AGENTS.md`](./AGENTS.md) for the full contributor/agent contract and
+## Ecosystem: LABS
+
+Organum Infinitum is one laboratory in the shared **LABS** ecosystem — the Google Drive
+folder `arena.ai/LABS` holds the canon (foundation, exchange rules, practices, standards),
+and the sibling project
+[organ.lab.proto-1](https://github.com/Ulyanique/organ.lab.proto-1) is the closest
+relative: same stack, same subject.
+
+How that works here:
+
+- **[`docs/labs.md`](./docs/labs.md)** — the project's projection of the agreement: what
+  we adopt from LABS, what we contribute back, honest per-profile adoption status.
+- **[`docs/exchange/`](./docs/exchange/)** — experience-exchange notes (mirrored flat into
+  the Drive folder, per `EXCHANGE.md`).
+- **[`docs/adr/0004-labs-ecosystem.md`](./docs/adr/0004-labs-ecosystem.md)** — why we are
+  in LABS at all.
+
+Two standing commitments:
+
+1. **We exchange experience and take part in developing LABS.** Shared mechanics (RNG
+   contract, patch exchange, UI tokens, export, visual checks) are looked up in LABS and
+   in proto-1 **before** being invented locally; ecosystem-wide improvement proposals are
+   welcome and are filed as exchange notes plus entries in the LABS ideas registry.
+2. **CI is stored, not activated.** The pipeline lives at
+   `.github/workflows-updates/ci.yml`; the repository owner moves it into
+   `.github/workflows/` by hand. Nothing is ever committed into `.github/workflows/`
+   (automation tokens lack `workflows` permission) — see
+   [`docs/ci/README.md`](./docs/ci/README.md).
+
+Read [`AGENTS.md`](./AGENTS.md) for the full contributor/agent contract —
+[§13 LABS ecosystem](./AGENTS.md#13-labs-ecosystem) — and
 [`ROADMAP.md`](./ROADMAP.md) for where this is going.
 
 ---

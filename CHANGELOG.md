@@ -11,6 +11,30 @@ are generated from those changesets.
 
 ## [Unreleased]
 
+### Added
+
+- **LABS ecosystem membership** documented as a project agreement:
+  [`docs/labs.md`](./docs/labs.md) (adoption plan, contributions, honest per-profile
+  status), [`docs/adr/0004-labs-ecosystem.md`](./docs/adr/0004-labs-ecosystem.md)
+  (decision record) and the first exchange note
+  [`docs/exchange/2026-12-05-organ-proto-2-labs-onboarding.md`](./docs/exchange/2026-12-05-organ-proto-2-labs-onboarding.md),
+  mirrored into the Drive canon `arena.ai/LABS`.
+- **Experience exchange with `organ.lab.proto-1`** and a reuse-first policy for shared
+  mechanics (RNG contract, patch exchange, UI tokens, export, visual checks); ecosystem
+  improvement proposals are welcome and tracked as exchange notes.
+- **`AGENTS.md` §13 "LABS ecosystem"** plus a "definition of done" checklist for
+  ecosystem-facing changes.
+
+### Changed
+
+- **CI pipeline relocated to `.github/workflows-updates/ci.yml`** (was
+  `docs/ci/github-actions.yml`). The workflow is now stored outside `.github/workflows/`
+  on purpose and is activated manually by the repository owner; `docs/ci/README.md`
+  documents the rule, the reason (automation token lacks `workflows` permission) and the
+  activation steps.
+- `README.md` gained an "Ecosystem: LABS" section; `ROADMAP.md` gained v1.6 —
+  LABS interoperability.
+
 ## [1.0.0] — 2026-12-05
 
 The first versioned release: the prototype is now a maintainable, tested platform.
