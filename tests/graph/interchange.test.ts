@@ -1,7 +1,9 @@
+import { LZ_PREFIX } from "../../src/graph/lz";
 import { describe, expect, it } from "vitest";
 import {
   EXCHANGE_FORMAT,
   EXCHANGE_VERSION,
+  LINK_PREFIX,
   encodeLinkPayload,
   envelopeToJson,
   graphStats,
@@ -159,9 +161,32 @@ describe("share links", () => {
     if (!result.ok) expect(result.code).toBe("not-a-patch");
   });
 
-  it("encodes the payload so it survives URL parsing", () => {
+  it("encodes the payload as a compressed token", () => {
     const payload = encodeLinkPayload(toEnvelope(graph));
-    expect(decodeURIComponent(payload)).toContain(EXCHANGE_FORMAT);
+    expect(payload.startsWith(LZ_PREFIX)).toBe(true);
+    // URL-safe: nothing that a hash would need to escape.
+    expect(payload).toMatch(/^lz:[A-Za-z0-9_-]*$/);
+  });
+
+  it("keeps links much shorter than the percent-encoded JSON", () => {
+    const envelope = toEnvelope(graph);
+    const plain = encodeURIComponent(JSON.stringify(envelope));
+    const payload = encodeLinkPayload(envelope);
+    expect(payload.length).toBeLessThan(plain.length * 0.5);
+  });
+
+  it("still opens links written before compression existed", () => {
+    const envelope = toEnvelope(graph);
+    const legacy = `https://lab.example/app${LINK_PREFIX}${encodeURIComponent(JSON.stringify(envelope))}`;
+    const result = parseLink(legacy);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.stats.nodes).toBe(graph.nodes.length);
+  });
+
+  it("reports a damaged token instead of throwing", () => {
+    const result = parseLink(`https://lab.example/app${LINK_PREFIX}lz:@@@@`);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.code).toBe("not-json");
   });
 });
 

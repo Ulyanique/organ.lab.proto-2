@@ -104,6 +104,14 @@ The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESE
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
 
+**Share links compress synchronously.** `src/graph/lz.ts` is a hand-written LZSS +
+base64url codec, not `CompressionStream`, because a link is parsed inside `useState`
+initialisation. If you touch it: keep the `lz:` prefix (older readers treat anything else
+as JSON), keep `parseLink`'s plain-JSON fallback (published links must keep working), and
+keep the decoder's bounds checking — it is the only thing standing between a hostile
+fragment and the graph. Compression must never make a link longer: `encodeLinkPayload`
+falls back to plain JSON when it would.
+
 **History labels are derived, not stored.** `src/ui/lib/history.ts` diffs two graph states to
 describe a step; the undo stack keeps plain graphs and the reducer stays free of command
 objects. Add new action types to `describeTransition` only when the diff cannot tell them

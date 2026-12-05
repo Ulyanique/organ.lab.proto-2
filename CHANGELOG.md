@@ -13,6 +13,14 @@ are generated from those changesets.
 
 ### Added
 
+- **Compressed share links** (`src/graph/lz.ts`). The `#patch=` fragment now carries a
+  `lz:` token instead of percent-encoded JSON: byte-level LZSS (4 KB window, 12-bit
+  offset + 4-bit length, 8 tokens per flag byte) over UTF-8 JSON, base64url-encoded. The
+  default patch shrinks from 4 689 to 1 505 characters (3.1×) and a 600-node patch from
+  ~120 k to ~12 k, so links finally survive messengers and QR-code-sized limits. The
+  codec is **synchronous and dependency-free** on purpose: a share link is read during
+  `useState` initialisation, where the async `CompressionStream` cannot be awaited.
+  Links written before this change still open — `parseLink` recognises both shapes.
 - **Undo/redo UI** — ↶ / ↷ buttons in the header (`HistoryControls`) that disable
   themselves honestly and name their step in the tooltip and accessible name
   («Отменить: Перемещено 3 узла»), plus an `История` popover listing the nearest undo

@@ -15,6 +15,7 @@
  * `parseDocument`, so a newer producer never hard-fails an older consumer.
  */
 import { patchDocumentSchema } from "../core/schema";
+import { LZ_PREFIX, compressText, decompressText } from "./lz";
 import { PATCH_DOC_VERSION, parseDocument, parseGraph, toDocument } from "./persistence";
 import type { Graph } from "./types";
 
@@ -183,13 +184,28 @@ export function parseEnvelope(raw: unknown): ImportOutcome {
   };
 }
 
-/** Parse a share link (full URL or bare fragment) into a graph. */
+/**
+ * Parse a share link (full URL or bare fragment) into a graph.
+ *
+ * Two payload shapes are accepted forever: the compressed token written today
+ * (`lz:…`, see `src/graph/lz.ts`) and the plain percent-encoded JSON written by
+ * earlier builds — links that were copied once must keep opening, so the old
+ * reader path is a compatibility guarantee, not dead code.
+ */
 export function parseLink(url: string): ImportOutcome {
   const index = url.indexOf(LINK_PREFIX);
   if (index === -1) {
     return { ok: false, code: "not-a-patch", message: "В ссылке нет параметра патча" };
   }
-  return parseEnvelope(decodeURIComponent(url.slice(index + LINK_PREFIX.length)));
+  const payload = url.slice(index + LINK_PREFIX.length);
+  if (payload.startsWith(LZ_PREFIX)) {
+    const json = decompressText(payload);
+    if (json === null) {
+      return { ok: false, code: "not-json", message: "Ссылка повреждена: не читается патч" };
+    }
+    return parseEnvelope(json);
+  }
+  return parseEnvelope(decodeURIComponent(payload));
 }
 
 /** Strip a link down to `origin + pathname + #patch=…` when given a full URL. */
@@ -200,12 +216,17 @@ export function normalizeLink(input: string): string {
 }
 
 /**
- * Build a share link payload. JSON is URL-encoded (not base64) so the fragment
- * stays debuggable and this module stays dependency-free; callers decide how to
- * compress or shorten it later.
+ * Build a share link payload: LZSS-compressed JSON, base64url-encoded.
+ *
+ * A patch of ~2.5 kB of JSON shrinks to ~1.5 kB of token (and from ~4.7 kB to
+ * ~1.5 kB once URL-encoding is accounted for), which is what makes a link
+ * sendable in a messenger. Compression is skipped when it would not pay off.
  */
 export function encodeLinkPayload(envelope: ExchangeEnvelope): string {
-  return encodeURIComponent(JSON.stringify(envelope));
+  const json = JSON.stringify(envelope);
+  const token = compressText(json);
+  const plain = encodeURIComponent(json);
+  return token.length < plain.length ? token : plain;
 }
 
 export function toLink(base: string, envelope: ExchangeEnvelope): string {

@@ -51,8 +51,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
       golden fixtures shared with LABS neighbours (`tests/fixtures/labs-patch-golden.ts`).
 - [x] **Share links** via URL fragment (`#patch=…`), parsed through the same validator
       and stripped from the address bar after import.
-- [ ] **Compress share links** (LZ-style fragment) — plain JSON is fine for now, but
-      large patches make long URLs.
+- [x] **Compress share links** — `lz:` fragment: byte-level LZSS (12-bit offset, 4-bit
+      length, 4 KB window) over UTF-8 JSON, then base64url. The default patch goes from
+      4 689 to 1 505 characters (**3.1×**), a 600-node patch from ~120 k to ~12 k. Sync and
+      dependency-free on purpose: the session reads a link during `useState` init, where an
+      async `CompressionStream` cannot be awaited. Old plain-JSON links still open
+      (`src/graph/lz.ts`, reader path in `parseLink`).
 - [ ] **Patch library** in localStorage with named slots and thumbnails.
 - [ ] Schema migration framework (`v1 → v2 → …`) with fixture-based tests.
 

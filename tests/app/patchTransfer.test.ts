@@ -10,7 +10,7 @@ import {
   suggestFileName,
   takeLinkFromLocation,
 } from "../../src/app/patchTransfer";
-import { EXCHANGE_FORMAT, parseEnvelope, parseLink } from "../../src/graph/interchange";
+import { EXCHANGE_FORMAT, parseEnvelope, parseLink, toEnvelope } from "../../src/graph/interchange";
 import { copySelection, parseSelection } from "../../src/graph/clipboard";
 import { buildDefaultGraph } from "../../src/graph/presets";
 
@@ -160,6 +160,28 @@ describe("takeLinkFromLocation", () => {
       },
     );
     expect(outcome?.ok).toBe(true);
+  });
+});
+
+describe("share link size", () => {
+  it("shrinks the default patch into a sendable link and round-trips it", () => {
+    const link = shareLink(graph, { x: 10, y: 20, z: 1 }, "https://lab.example/app");
+    const legacy = `https://lab.example/app#patch=${encodeURIComponent(
+      JSON.stringify(toEnvelope(graph)),
+    )}`;
+
+    expect(link.length).toBeLessThan(legacy.length / 2.5);
+    expect(link).toMatch(/#patch=lz:[A-Za-z0-9_-]+$/);
+
+    const parsed = parseLink(link);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.stats).toEqual({ nodes: graph.nodes.length, edges: graph.edges.length });
+      // Parameters survive compression bit-for-bit.
+      expect(parsed.graph.nodes.map((node) => node.params)).toEqual(
+        graph.nodes.map((node) => node.params),
+      );
+    }
   });
 });
 
