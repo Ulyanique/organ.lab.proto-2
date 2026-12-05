@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  copySelectionText,
   copyShareLink,
   downloadFile,
   exportPatch,
@@ -10,6 +11,7 @@ import {
   takeLinkFromLocation,
 } from "../../src/app/patchTransfer";
 import { EXCHANGE_FORMAT, parseEnvelope, parseLink } from "../../src/graph/interchange";
+import { copySelection, parseSelection } from "../../src/graph/clipboard";
 import { buildDefaultGraph } from "../../src/graph/presets";
 
 const graph = buildDefaultGraph();
@@ -158,5 +160,27 @@ describe("takeLinkFromLocation", () => {
       },
     );
     expect(outcome?.ok).toBe(true);
+  });
+});
+
+describe("selection clipboard", () => {
+  const payload = copySelection(graph, ["flt", "dly"])!;
+
+  it("writes a parseable selection payload through the injected writer", async () => {
+    const writeClipboard = vi.fn(async () => true);
+    const ok = await copySelectionText(payload, { writeClipboard });
+    expect(ok).toBe(true);
+    const [text] = writeClipboard.mock.calls[0] as unknown as [string];
+    const parsed = parseSelection(text);
+    expect(parsed?.nodes.map((node) => node.id)).toEqual(["flt", "dly"]);
+    expect(parsed?.edges).toHaveLength(1);
+  });
+
+  it("reports failure when the navigator clipboard is denied", async () => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) },
+    });
+    expect(await copySelectionText(payload)).toBe(false);
   });
 });

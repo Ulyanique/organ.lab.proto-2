@@ -51,6 +51,9 @@ npm run dev        # http://localhost:5173
 - **Click a node** to select it, **Shift+click** to extend, **Shift+drag** on empty canvas to
   marquee-select, **Ctrl/Cmd+A** to select all. **↑↓←→** nudges the selection (Shift = 24 px),
   **Delete** removes it — each gesture is one undo step.
+- **Ctrl/Cmd+C · Ctrl/Cmd+V · Ctrl/Cmd+D** — copy, paste and duplicate the selection.
+  Cables are copied only when both ends are selected; pasted nodes get new ids and land one
+  grid step away, so pasting next to the original never collides.
 - **Ctrl/Cmd+K** — command palette: type to filter nodes, presets and actions, `↑↓` to
   move, `Enter` to run, `Esc` to close. «Добавить: …» inserts a node, «Перейти: …» selects
   an existing one and centres the camera on it.

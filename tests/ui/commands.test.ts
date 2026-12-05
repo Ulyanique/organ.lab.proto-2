@@ -71,11 +71,31 @@ describe("buildCommands", () => {
     expect(adds.every((command) => !command.hint.includes("в патче"))).toBe(true);
   });
 
-  it("marks delete as unavailable without a selection", () => {
-    const without = buildCommands(sources, false).find((c) => c.id === "selection:delete");
-    const withSelection = buildCommands(sources, true).find((c) => c.id === "selection:delete");
-    expect(without?.keywords).toContain("недоступно");
-    expect(withSelection?.keywords).not.toContain("недоступно");
+  it("marks delete, copy and duplicate as unavailable without a selection", () => {
+    const blocked = ["selection:delete", "selection:copy", "selection:duplicate"];
+    for (const id of blocked) {
+      expect(buildCommands(sources, false).find((c) => c.id === id)?.keywords).toContain(
+        "недоступно",
+      );
+      expect(buildCommands(sources, true).find((c) => c.id === id)?.keywords).not.toContain(
+        "недоступно",
+      );
+    }
+  });
+
+  it("gates paste on the clipboard, independently of the selection", () => {
+    const paste = (flags: { hasSelection?: boolean; hasClipboard?: boolean }) =>
+      buildCommands(sources, flags).find((c) => c.id === "selection:paste")?.keywords;
+    expect(paste({ hasSelection: true })).toContain("недоступно");
+    expect(paste({ hasClipboard: true })).not.toContain("недоступно");
+  });
+
+  it("keeps the boolean signature as hasSelection for existing callers", () => {
+    const withFlag = buildCommands(sources, true).find((c) => c.id === "selection:copy");
+    const withObject = buildCommands(sources, { hasSelection: true }).find(
+      (c) => c.id === "selection:copy",
+    );
+    expect(withFlag).toEqual(withObject);
   });
 });
 
@@ -101,6 +121,7 @@ describe("filterCommands", () => {
   it("finds presets and actions", () => {
     expect(filterCommands(commands, "бездна")[0]?.id).toBe("preset:abyss");
     expect(filterCommands(commands, "экспорт")[0]?.id).toBe("patch:export");
+    expect(filterCommands(commands, "дублировать")[0]?.id).toBe("selection:duplicate");
   });
 
   it("returns an empty list when nothing matches", () => {

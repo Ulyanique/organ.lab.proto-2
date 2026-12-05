@@ -13,6 +13,14 @@ are generated from those changesets.
 
 ### Added
 
+- **Copy / paste / duplicate for nodes** (`Ctrl/Cmd+C`, `Ctrl/Cmd+V`, `Ctrl/Cmd+D` plus
+  palette commands). The pure model lives in `src/graph/clipboard.ts`: a selection is
+  snapshotted with only the cables whose two ends are inside it, parameters are deep-copied
+  (arrays included), and a paste rewrites ids and cables while keeping the block's internal
+  layout and landing it on the 8 px grid. Payloads carry the `labs.patch/1#selection`
+  marker, are zod-validated and rejected wholesale when foreign — so a fragment can also be
+  carried between tabs through the system clipboard without trusting arbitrary text. The
+  browser boundary stays in `src/app/patchTransfer.ts`.
 - **Command palette** (`Ctrl/Cmd+K`, `src/ui/components/CommandPalette.tsx`) with a pure,
   independently tested model in `src/ui/lib/commands.ts`: 11 node types, 3 presets, the
   patch interchange actions, camera/selection/history actions and one «Перейти» entry per

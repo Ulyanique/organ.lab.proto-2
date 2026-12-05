@@ -2,7 +2,7 @@
  * Camera math for the patch canvas: fitting, zooming around a cursor,
  * and screen↔world conversion. Pure functions, trivially testable.
  */
-import { clamp } from "../../core/math";
+import { clamp, snapValue } from "../../core/math";
 import { SPECS, nodeHeight } from "../../graph/spec";
 import type { NodeData, View } from "../../graph/types";
 
@@ -93,7 +93,7 @@ export const SNAP_STEP = 8;
 
 /** Snap a single coordinate to the nearest grid line. */
 export function snap(value: number, step: number = SNAP_STEP): number {
-  return Math.round(value / step) * step;
+  return snapValue(value, step);
 }
 
 /** Snap a world point. */

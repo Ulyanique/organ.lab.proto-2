@@ -28,6 +28,13 @@ export interface CommandSources {
   presets: readonly { id: string; name: string }[];
 }
 
+export interface CommandAvailability {
+  /** At least one node is selected. */
+  hasSelection?: boolean;
+  /** The in-app clipboard holds a payload. */
+  hasClipboard?: boolean;
+}
+
 /** Lowercase + fold the handful of Cyrillic letters that look like latin ones. */
 export function normalize(text: string): string {
   return text.toLowerCase().replace(/ё/g, "е").replace(/[й]/g, "и").replace(/\s+/g, " ").trim();
@@ -111,7 +118,11 @@ function patchCommands(): Command[] {
   ];
 }
 
-function selectionCommands(hasSelection: boolean): Command[] {
+function selectionCommands({
+  hasSelection = false,
+  hasClipboard = false,
+}: CommandAvailability): Command[] {
+  const blocked = (available: boolean) => (available ? [] : ["недоступно"]);
   return [
     { id: "view:fit", kind: "view", label: "Вписать патч в экран", hint: "F" },
     {
@@ -125,7 +136,28 @@ function selectionCommands(hasSelection: boolean): Command[] {
       kind: "selection",
       label: "Удалить выделенное",
       hint: "Del",
-      keywords: hasSelection ? [] : ["недоступно"],
+      keywords: blocked(hasSelection),
+    },
+    {
+      id: "selection:copy",
+      kind: "selection",
+      label: "Копировать выделенное",
+      hint: "Ctrl+C",
+      keywords: blocked(hasSelection),
+    },
+    {
+      id: "selection:paste",
+      kind: "selection",
+      label: "Вставить",
+      hint: "Ctrl+V",
+      keywords: blocked(hasClipboard),
+    },
+    {
+      id: "selection:duplicate",
+      kind: "selection",
+      label: "Дублировать выделенное",
+      hint: "Ctrl+D",
+      keywords: blocked(hasSelection),
     },
     { id: "history:undo", kind: "view", label: "Отменить", hint: "Ctrl+Z" },
     { id: "history:redo", kind: "view", label: "Повторить", hint: "Ctrl+Shift+Z" },
@@ -133,10 +165,16 @@ function selectionCommands(hasSelection: boolean): Command[] {
 }
 
 /** Full ordered command list (patch actions first, then view, then nodes). */
-export function buildCommands(sources: CommandSources, hasSelection = false): Command[] {
+export function buildCommands(
+  sources: CommandSources,
+  availability: boolean | CommandAvailability = false,
+): Command[] {
+  // `boolean` is the historical signature: it meant `hasSelection`.
+  const flags: CommandAvailability =
+    typeof availability === "boolean" ? { hasSelection: availability } : availability;
   return [
     ...patchCommands(),
-    ...selectionCommands(hasSelection),
+    ...selectionCommands(flags),
     ...presetCommands(sources),
     ...focusNodeCommands(sources.nodes),
     ...addNodeCommands(sources.nodes),

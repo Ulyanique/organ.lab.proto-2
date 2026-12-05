@@ -14,6 +14,12 @@ export interface HotkeyMap {
   onNudge?: (dx: number, dy: number) => void;
   /** Ctrl/Cmd+K: open the command palette. */
   onPalette?: () => void;
+  /** Ctrl/Cmd+C: copy the selection. */
+  onCopy?: () => void;
+  /** Ctrl/Cmd+V: paste with a fresh id set. */
+  onPaste?: () => void;
+  /** Ctrl/Cmd+D: duplicate the selection. */
+  onDuplicate?: () => void;
 }
 
 const NUDGE_STEP = 4;
@@ -42,6 +48,24 @@ export function useHotkeys(handlers: HotkeyMap): void {
         event.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.();
         handlers.onToggle?.();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "c") {
+        if (!handlers.onCopy) return;
+        event.preventDefault();
+        handlers.onCopy();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "v") {
+        if (!handlers.onPaste) return;
+        event.preventDefault();
+        handlers.onPaste();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "d") {
+        if (!handlers.onDuplicate) return;
+        event.preventDefault();
+        handlers.onDuplicate();
         return;
       }
       if (mod && event.key.toLowerCase() === "z") {

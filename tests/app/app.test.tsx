@@ -294,6 +294,141 @@ describe("OrganLabApp", () => {
     });
   });
 
+  describe("copy, paste and duplicate", () => {
+    const nodeEls = () => Array.from(document.querySelectorAll<HTMLElement>("[data-node-id]"));
+    const selectedEls = () =>
+      Array.from(document.querySelectorAll<HTMLElement>('[data-selected="1"]'));
+    const countNodes = () => nodeEls().length;
+    const cableCount = () => document.querySelectorAll("[data-edge-id]").length;
+
+    const clickNode = (el: HTMLElement, init: { shiftKey?: boolean } = {}) => {
+      const header = el.firstElementChild as HTMLElement;
+      fireEvent.pointerDown(header, { button: 0, clientX: 10, clientY: 10, ...init });
+      fireEvent.pointerUp(window, { button: 0, clientX: 10, clientY: 10, ...init });
+    };
+
+    const press = (key: string) =>
+      act(() => {
+        fireEvent.keyDown(window, { key, ctrlKey: true });
+      });
+
+    it("duplicates the selection with Ctrl+D as one undo step", async () => {
+      render(<OrganLabApp />);
+      clickNode(nodeEls()[0]!);
+      await waitFor(() => expect(selectedEls()).toHaveLength(1));
+      const before = countNodes();
+
+      press("d");
+      await waitFor(() => expect(countNodes()).toBe(before + 1));
+      // The copy is selected, so a second duplicate stacks from the new node.
+      expect(selectedEls()).toHaveLength(1);
+      expect(selectedEls()[0]!.dataset.nodeId).not.toBe(nodeEls()[0]!.dataset.nodeId);
+
+      act(() => {
+        fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+      });
+      await waitFor(() => expect(countNodes()).toBe(before));
+    });
+
+    it("copies and pastes a group, keeping cables inside the block", async () => {
+      render(<OrganLabApp />);
+      press("a");
+      await waitFor(() => expect(selectedEls().length).toBe(countNodes()));
+      const nodesBefore = countNodes();
+      const cablesBefore = cableCount();
+
+      press("c");
+      press("v");
+      await waitFor(() => expect(countNodes()).toBe(nodesBefore * 2));
+      // Every cable had both ends selected, so the copy brings its own cables.
+      expect(cableCount()).toBe(cablesBefore * 2);
+      expect(selectedEls()).toHaveLength(nodesBefore);
+    });
+
+    it("pastes a single node without inventing cables", async () => {
+      render(<OrganLabApp />);
+      // The filter input has a source outside the copy: only the node travels.
+      const filter = nodeEls().find(
+        (el) => el.querySelector('[aria-label="Удалить узел Фильтр"]') !== null,
+      )!;
+      clickNode(filter);
+      await waitFor(() => expect(selectedEls()).toHaveLength(1));
+      const nodesBefore = countNodes();
+      const cablesBefore = cableCount();
+
+      press("c");
+      press("v");
+      await waitFor(() => expect(countNodes()).toBe(nodesBefore + 1));
+      expect(cableCount()).toBe(cablesBefore);
+    });
+
+    it("does nothing on paste before anything was copied", async () => {
+      render(<OrganLabApp />);
+      const before = countNodes();
+      press("v");
+      expect(countNodes()).toBe(before);
+    });
+
+    it("keeps pasted nodes on the grid and away from their source", async () => {
+      render(<OrganLabApp />);
+      clickNode(nodeEls()[0]!);
+      await waitFor(() => expect(selectedEls()).toHaveLength(1));
+      const sourceLeft = nodeEls()[0]!.style.left;
+      const sourceTop = nodeEls()[0]!.style.top;
+
+      press("c");
+      press("v");
+      await waitFor(() => expect(nodeEls()).toHaveLength(countNodes()));
+      const pasted = selectedEls()[0]!;
+      expect(pasted.style.left).not.toBe(sourceLeft);
+      expect(pasted.style.top).not.toBe(sourceTop);
+      expect(Number(pasted.style.left.replace("px", "")) % 8).toBe(0);
+      expect(Number(pasted.style.top.replace("px", "")) % 8).toBe(0);
+    });
+
+    it("runs copy, paste and duplicate from the command palette", async () => {
+      render(<OrganLabApp />);
+      clickNode(nodeEls()[0]!);
+      await waitFor(() => expect(selectedEls()).toHaveLength(1));
+
+      const runPalette = async (query: string) => {
+        act(() => {
+          fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+        });
+        const input = screen.getByRole("combobox", { name: "Поиск команды" });
+        await userEvent.type(input, query);
+        await userEvent.keyboard("{Enter}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      };
+
+      const before = countNodes();
+      await runPalette("копировать выделенное");
+      await runPalette("вставить");
+      await waitFor(() => expect(countNodes()).toBe(before + 1));
+
+      await runPalette("дублировать");
+      await waitFor(() => expect(countNodes()).toBe(before + 2));
+    });
+
+    it("leaves Ctrl+C alone while the command palette owns the keyboard", async () => {
+      render(<OrganLabApp />);
+      clickNode(nodeEls()[0]!);
+      await waitFor(() => expect(selectedEls()).toHaveLength(1));
+      const before = countNodes();
+
+      act(() => {
+        fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+      });
+      const input = screen.getByRole("combobox", { name: "Поиск команды" });
+      await userEvent.type(input, "organum");
+      // Ctrl+C inside the palette's field is a text operation, not a node copy.
+      await userEvent.keyboard("{Control>}c{/Control}");
+      expect(countNodes()).toBe(before);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(input).toHaveValue("organum");
+    });
+  });
+
   describe("command palette", () => {
     const openPalette = () => {
       act(() => {

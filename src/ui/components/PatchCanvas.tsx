@@ -348,6 +348,7 @@ export function PatchCanvas({
             return (
               <Cable
                 key={edge.id}
+                edgeId={edge.id}
                 d={cablePath(from, to)}
                 type={SPECS[source.type].outputs[edge.fromPort].type}
                 sourceNodeId={edge.from}

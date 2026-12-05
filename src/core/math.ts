@@ -11,6 +11,14 @@ export const clamp = (value: number, min: number, max: number): number =>
 
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
+/**
+ * Snap `value` to the nearest multiple of `step`.
+ *
+ * Lives in `core` because the graph layer (clipboard/grid placement) needs it
+ * and must not import from `ui`; the canvas re-exports it as the grid contract.
+ */
+export const snapValue = (value: number, step: number): number => Math.round(value / step) * step;
+
 export interface Point {
   readonly x: number;
   readonly y: number;

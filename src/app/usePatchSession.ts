@@ -5,6 +5,13 @@ import type { Params } from "../graph/spec";
 import { PRESETS, buildDefaultGraph } from "../graph/presets";
 import { loadFromStorage } from "../graph/persistence";
 import { takeLinkFromLocation } from "./patchTransfer";
+import {
+  PASTE_OFFSET,
+  copySelection,
+  parseSelection,
+  pasteSelection,
+  type SelectionPayload,
+} from "../graph/clipboard";
 import type { ImportOutcome } from "../graph/interchange";
 import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
@@ -144,6 +151,59 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [graph.nodes, viewport],
   );
 
+  /**
+   * Snapshot the selection for paste. The browser boundary writes the same
+   * payload to the system clipboard, so fragments travel between tabs.
+   */
+  const [clipboard, setClipboard] = useState<SelectionPayload | null>(null);
+  const copySelectionToClipboard = useCallback(() => {
+    const payload = copySelection(graph, liveSelection.ids);
+    if (!payload) return null;
+    setClipboard(payload);
+    setNotice(`Скопировано узлов ${payload.nodes.length}`);
+    return payload;
+  }, [graph, liveSelection.ids]);
+
+  /**
+   * Paste the internal clipboard (or an explicitly supplied payload).
+   *
+   * The graph is computed here, not in the reducer: ids must be generated once,
+   * otherwise the selection would point at ids the reducer never created.
+   */
+  const pasteClipboard = useCallback(
+    (payload?: SelectionPayload | null, offset = PASTE_OFFSET) => {
+      const source = payload ?? clipboard;
+      if (!source || source.nodes.length === 0) return;
+      const result = pasteSelection(graph, source, { dx: offset, dy: offset });
+      if (result.ids.length === 0) return;
+      history.reset(result.graph);
+      setSelection({ ids: result.ids, primary: result.ids[0] ?? null });
+      setActivePreset(null);
+    },
+    [clipboard, graph, history],
+  );
+
+  /** Duplicate the selection one grid step diagonally, without touching the clipboard. */
+  const duplicateSelection = useCallback(() => {
+    const payload = copySelection(graph, liveSelection.ids);
+    if (payload) pasteClipboard(payload);
+  }, [graph, liveSelection.ids, pasteClipboard]);
+
+  /** Paste whatever text the OS clipboard holds, but only if it is our format. */
+  const pasteFromSystem = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return false;
+    let text: string;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      return false;
+    }
+    const payload = parseSelection(text);
+    if (!payload) return false;
+    pasteClipboard(payload);
+    return true;
+  }, [pasteClipboard]);
+
   const selectAll = useCallback(
     () =>
       setSelection({
@@ -209,6 +269,11 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     removeSelection,
     selectAll,
     focusNode,
+    copySelectionToClipboard,
+    pasteClipboard,
+    duplicateSelection,
+    pasteFromSystem,
+    hasClipboard: clipboard !== null,
     notice,
     flashNotice,
     replaceGraph,

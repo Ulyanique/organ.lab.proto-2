@@ -119,6 +119,40 @@ describe("useHotkeys", () => {
     expect(handlers.onFit).toHaveBeenCalledTimes(1);
   });
 
+  it("routes copy, paste, duplicate and the palette shortcut", () => {
+    const handlers = {
+      onCopy: vi.fn(),
+      onPaste: vi.fn(),
+      onDuplicate: vi.fn(),
+      onPalette: vi.fn(),
+    };
+    renderHook(() => useHotkeys(handlers));
+
+    fire({ key: "c", ctrlKey: true });
+    fire({ key: "c", metaKey: true });
+    fire({ key: "v", ctrlKey: true });
+    fire({ key: "d", metaKey: true });
+    fire({ key: "k", ctrlKey: true });
+
+    expect(handlers.onCopy).toHaveBeenCalledTimes(2);
+    expect(handlers.onPaste).toHaveBeenCalledTimes(1);
+    expect(handlers.onDuplicate).toHaveBeenCalledTimes(1);
+    expect(handlers.onPalette).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the browser's own copy and paste alone when no handler is wired", () => {
+    const handlers = { onToggle: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+
+    const copy = new KeyboardEvent("keydown", { key: "c", ctrlKey: true, cancelable: true });
+    const paste = new KeyboardEvent("keydown", { key: "v", ctrlKey: true, cancelable: true });
+    window.dispatchEvent(copy);
+    window.dispatchEvent(paste);
+
+    expect(copy.defaultPrevented).toBe(false);
+    expect(paste.defaultPrevented).toBe(false);
+  });
+
   it("ignores auto-repeat and modifier-space", () => {
     const handlers = { onToggle: vi.fn() };
     renderHook(() => useHotkeys(handlers));

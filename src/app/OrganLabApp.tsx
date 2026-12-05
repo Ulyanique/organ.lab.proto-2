@@ -8,7 +8,7 @@ import { CommandPalette } from "../ui/components/CommandPalette";
 import { PatchTransferBar } from "../ui/components/PatchTransferBar";
 import { StatusBar } from "../ui/components/StatusBar";
 import type { Command } from "../ui/lib/commands";
-import { copyShareLink, exportPatch, importPatchFile } from "./patchTransfer";
+import { copySelectionText, copyShareLink, exportPatch, importPatchFile } from "./patchTransfer";
 import { usePatchSession } from "./usePatchSession";
 
 /** Root screen: composes the session hook with presentation-only components. */
@@ -17,6 +17,22 @@ export function OrganLabApp() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const session = usePatchSession(containerRef);
   const { history, viewport, status } = session;
+
+  /** Ctrl/Cmd+C — keep the payload in-app and, best-effort, in the OS clipboard. */
+  const copyCurrentSelection = useCallback(async () => {
+    const payload = session.copySelectionToClipboard();
+    if (!payload) return;
+    await copySelectionText(payload);
+  }, [session]);
+
+  /**
+   * Ctrl/Cmd+V — prefer the OS clipboard so fragments can arrive from another tab;
+   * fall back to the in-app clipboard when the browser denies clipboard reads.
+   */
+  const pasteClipboard = useCallback(async () => {
+    const pasted = await session.pasteFromSystem();
+    if (!pasted) session.pasteClipboard();
+  }, [session]);
 
   const hotkeys = useMemo(
     () => ({
@@ -28,8 +44,11 @@ export function OrganLabApp() {
       onDelete: session.removeSelection,
       onSelectAll: session.selectAll,
       onNudge: session.nudgeSelection,
+      onCopy: () => void copyCurrentSelection(),
+      onPaste: () => void pasteClipboard(),
+      onDuplicate: session.duplicateSelection,
     }),
-    [session, history.undo, history.redo, viewport],
+    [session, history.undo, history.redo, viewport, copyCurrentSelection, pasteClipboard],
   );
   useHotkeys(hotkeys);
 
@@ -86,6 +105,15 @@ export function OrganLabApp() {
         case "selection:delete":
           session.removeSelection();
           return;
+        case "selection:copy":
+          void copyCurrentSelection();
+          return;
+        case "selection:paste":
+          void pasteClipboard();
+          return;
+        case "selection:duplicate":
+          session.duplicateSelection();
+          return;
         case "history:undo":
           history.undo();
           return;
@@ -108,7 +136,15 @@ export function OrganLabApp() {
         session.focusNode(value);
       }
     },
-    [exportCurrentPatch, history, session, shareCurrentPatch, viewport],
+    [
+      copyCurrentSelection,
+      exportCurrentPatch,
+      history,
+      pasteClipboard,
+      session,
+      shareCurrentPatch,
+      viewport,
+    ],
   );
 
   return (
@@ -165,6 +201,7 @@ export function OrganLabApp() {
           nodes={session.graph.nodes}
           presets={presets}
           hasSelection={session.selection.ids.length > 0}
+          hasClipboard={session.hasClipboard}
           onClose={() => setPaletteOpen(false)}
           onRun={runCommand}
         />

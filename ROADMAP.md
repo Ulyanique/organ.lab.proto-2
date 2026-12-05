@@ -30,7 +30,11 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 - [x] **Multi-select and box selection** on the canvas — click/shift-click, marquee,
       group drag, arrow-key nudge, Delete, Ctrl+A; every gesture is one undo step.
 - [x] **Minimap** for large patches — click/drag to recentre the camera.
-- [ ] **Node copy/paste and duplication** with parameter-preserving clones.
+- [x] **Node copy/paste and duplication** — `Ctrl/Cmd+C` / `Ctrl/Cmd+V` / `Ctrl/Cmd+D`
+      and palette commands; deep-copies parameters, carries only the cables with both ends
+      inside the selection, pastes with fresh ids one grid step diagonally as a single undo
+      step (`src/graph/clipboard.ts`, `labs.patch/1#selection` payload so fragments can
+      travel between tabs through the system clipboard).
 - [x] **Collision-light snapping grid** — every drag and every palette-placed node lands on
       an 8 px grid (`SNAP_STEP`, `snapPoint` in `src/ui/lib/viewport.ts`), anchored on the
       grabbed node so a group keeps its internal offsets.

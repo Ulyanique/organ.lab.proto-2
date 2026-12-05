@@ -60,6 +60,7 @@ src/
     mutations.ts        # pure graph edits (connect, moveNode, patchParams…)
     actions.ts          # PatchAction union + reducer over mutations
     persistence.ts      # versioned document, storage load/save, sanitising
+    clipboard.ts        # selection snapshot → JSON → paste with fresh ids (pure)
     presets.ts          # factory patches
   audio/
     types.ts            # BeatSource / ContextSource / NoteReceiver contracts
@@ -102,6 +103,12 @@ uses — do not hard-code pixel sizes elsewhere.
 The command palette (`src/ui/lib/commands.ts`) is generated from `SPECS`, `PRESETS` and
 `nodes`, so a new node type or preset appears there with no extra registry. Keep new
 command sources in that pure module, not in the React component.
+
+**Ids are generated outside the reducer.** `pasteSelection` mints node/cable ids, so it runs
+once in `usePatchSession` and the result is committed through `history.reset`; calling it
+inside `patchReducer` would produce ids the selection can never match. Grid snapping uses
+`snapValue` from `src/core/math.ts` (pure, layer-neutral) — the graph layer must not import
+from `ui`.
 
 ---
 

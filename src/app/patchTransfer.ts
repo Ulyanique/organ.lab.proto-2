@@ -16,6 +16,7 @@ import {
   type ImportOutcome,
   type PatchView,
 } from "../graph/interchange";
+import { selectionToJson, type SelectionPayload } from "../graph/clipboard";
 import type { Graph } from "../graph/types";
 
 export type DownloadSink = (filename: string, content: string, mime: string) => void;
@@ -98,14 +99,9 @@ export function shareLink(graph: Graph, view?: PatchView, href?: string): string
   return toLink(base, toEnvelope(graph, { view }));
 }
 
-/** Copy a share link; resolves to `false` when the clipboard is unavailable. */
-export async function copyShareLink(
-  graph: Graph,
-  view?: PatchView,
-  deps: TransferDeps = {},
-): Promise<{ ok: boolean; link: string }> {
-  const link = shareLink(graph, view, deps.href);
-  const write =
+/** Clipboard writer: injected in tests, `navigator.clipboard` in the browser. */
+function clipboardWriter(deps: TransferDeps): (text: string) => Promise<boolean> {
+  return (
     deps.writeClipboard ??
     (async (text: string) => {
       try {
@@ -114,9 +110,27 @@ export async function copyShareLink(
       } catch {
         return false;
       }
-    });
-  const ok = await write(link);
+    })
+  );
+}
+
+/** Copy a share link; resolves to `false` when the clipboard is unavailable. */
+export async function copyShareLink(
+  graph: Graph,
+  view?: PatchView,
+  deps: TransferDeps = {},
+): Promise<{ ok: boolean; link: string }> {
+  const link = shareLink(graph, view, deps.href);
+  const ok = await clipboardWriter(deps)(link);
   return { ok, link };
+}
+
+/** Copy a selection (+ its internal cables) as text for the system clipboard. */
+export async function copySelectionText(
+  payload: SelectionPayload,
+  deps: TransferDeps = {},
+): Promise<boolean> {
+  return clipboardWriter(deps)(selectionToJson(payload));
 }
 
 export interface LocationLike {

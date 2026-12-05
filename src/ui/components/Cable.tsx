@@ -5,13 +5,15 @@ import { useFrame } from "../hooks/useFrame";
 import { portDash } from "../tokens";
 
 interface CableProps {
+  /** Edge id — exposed as `data-edge-id` so tests and debugging can count cables. */
+  edgeId?: string;
   d: string;
   type: PortType;
   sourceNodeId: string;
 }
 
 /** Patch cable whose opacity pulses with the activity of its source. */
-function CableImpl({ d, type, sourceNodeId }: CableProps) {
+function CableImpl({ edgeId, d, type, sourceNodeId }: CableProps) {
   const ref = useRef<SVGPathElement>(null);
   useFrame(() => {
     const path = ref.current;
@@ -20,6 +22,7 @@ function CableImpl({ d, type, sourceNodeId }: CableProps) {
   return (
     <path
       ref={ref}
+      data-edge-id={edgeId}
       d={d}
       fill="none"
       stroke="#e0e0e6"
