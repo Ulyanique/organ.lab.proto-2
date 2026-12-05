@@ -15,7 +15,7 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
   exchanges solutions instead of reinventing them.
 
 ![status](https://img.shields.io/badge/build-passing-brightgreen)
-![coverage](https://img.shields.io/badge/coverage-92%25-brightgreen)
+![coverage](https://img.shields.io/badge/coverage-96%25-brightgreen)
 
 ---
 
@@ -38,7 +38,7 @@ npm run dev        # http://localhost:5173
 | `npm run typecheck`         | `tsc --noEmit`                                        |
 | `npm run lint` / `lint:fix` | ESLint flat config (typed rules, a11y)                |
 | `npm run format`            | Prettier                                              |
-| `npm run verify`            | typecheck + lint + coverage — the PR gate             |
+| `npm run verify`            | typecheck + lint + format + coverage — the PR gate    |
 
 ---
 
@@ -51,6 +51,9 @@ npm run dev        # http://localhost:5173
 - Port shapes encode the signal: `◇` tempo, `□` key/harmony context, `●` notes, `○` audio.
 - **Double-click a slider** to reset it to its default.
 - Presets: **Крипта**, **Ночная служба**, **Бездна**.
+- **Экспорт** — скачать патч как `.organum.json`; **Ссылка** — скопировать ссылку с
+  патчем в адресной строке (`#patch=…`); **Импорт** — открыть чужой патч. Формат —
+  общий для LABS: `labs.patch/1` (см. `src/graph/interchange.ts`).
 
 ### Signal flow
 
@@ -124,6 +127,9 @@ Two standing commitments:
    (automation tokens lack `workflows` permission) — see
    [`docs/ci/README.md`](./docs/ci/README.md).
 
+Start with [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the short contributor guide and
+[`SECURITY.md`](./SECURITY.md) for how to report a vulnerability.
+
 Read [`AGENTS.md`](./AGENTS.md) for the full contributor/agent contract —
 [§13 LABS ecosystem](./AGENTS.md#13-labs-ecosystem) — and
 [`ROADMAP.md`](./ROADMAP.md) for where this is going.
@@ -150,10 +156,10 @@ npm run release      # bump versions + regenerate CHANGELOG.md
 | `tests/graph` | catalogue integrity, mutations, queries, reducer, persistence, presets |
 | `tests/audio` | every generator, every unit, reconciliation, engine lifecycle          |
 | `tests/ui`    | controls, header, status bar, palette, viewport math, hooks            |
-| `tests/app`   | full-app integration with a faked AudioContext                         |
+| `tests/app`   | full app: presets, transport, undo, export/import, share links         |
 
-The coverage gate is 70% across statements/branches/functions/lines; the current
-headroom is ~92%.
+Coverage gate: 90% statements/lines, 88% functions, 80% branches — it only ratchets
+up. Current measurement is ~96% lines.
 
 ## License
 

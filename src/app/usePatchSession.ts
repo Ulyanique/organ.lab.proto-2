@@ -4,6 +4,8 @@ import type { NodeType } from "../core/schema";
 import type { Params } from "../graph/spec";
 import { PRESETS, buildDefaultGraph } from "../graph/presets";
 import { loadFromStorage } from "../graph/persistence";
+import { takeLinkFromLocation } from "./patchTransfer";
+import type { ImportOutcome } from "../graph/interchange";
 import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
 import { useEngineStatus } from "../ui/hooks/useEngineStatus";
@@ -17,13 +19,19 @@ import { useViewport } from "../ui/hooks/useViewport";
  * side effects — storage, audio, keyboard — are coordinated here.
  */
 export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | null>) {
-  const initialGraph = useMemo(() => loadFromStorage(window.localStorage, buildDefaultGraph), []);
+  // A share link wins over the autosaved patch: it is an explicit user action.
+  const initial = useMemo(() => {
+    const shared = takeLinkFromLocation();
+    if (shared?.ok) return { graph: shared.graph, fromLink: true };
+    return { graph: loadFromStorage(window.localStorage, buildDefaultGraph), fromLink: false };
+  }, []);
+  const initialGraph = initial.graph;
 
   const history = usePatchHistory(initialGraph);
   const { graph, dispatch } = history;
   const viewport = useViewport(containerRef, graph.nodes);
   const [activePreset, setActivePreset] = useState<string | null>(
-    PRESETS.find((p) => p.id === "crypt")?.id ?? null,
+    initial.fromLink ? null : (PRESETS.find((p) => p.id === "crypt")?.id ?? null),
   );
   const [running, setRunning] = useState(false);
   const [saved, setSaved] = useState(true);
@@ -106,8 +114,39 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [dispatch],
   );
 
+  /** Swap the whole patch (import, share link) and refit the camera. */
+  const replaceGraph = useCallback(
+    (next: Graph) => {
+      history.reset(next);
+      setActivePreset(null);
+      requestAnimationFrame(() => viewport.fit(next.nodes));
+    },
+    [history, viewport],
+  );
+
+  const importPatch = useCallback(
+    (outcome: ImportOutcome) => {
+      if (!outcome.ok) return outcome;
+      replaceGraph(outcome.graph);
+      return outcome;
+    },
+    [replaceGraph],
+  );
+
+  const [notice, setNotice] = useState<string | null>(null);
+  const flashNotice = useCallback((message: string) => setNotice(message), []);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
   return {
     graph,
+    notice,
+    flashNotice,
+    replaceGraph,
+    importPatch,
     history,
     viewport,
     status,

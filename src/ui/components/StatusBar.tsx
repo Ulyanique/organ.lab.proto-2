@@ -5,6 +5,8 @@ interface StatusBarProps {
   nodeCount: number;
   edgeCount: number;
   saved: boolean;
+  /** Transient message (import result, clipboard failure…). */
+  notice?: string | null;
 }
 
 /** Bottom bar: transport state, musical context and patch size. */
@@ -15,6 +17,7 @@ export function StatusBar({
   nodeCount,
   edgeCount,
   saved,
+  notice = null,
 }: StatusBarProps) {
   return (
     <footer className="flex h-7 shrink-0 items-center gap-6 border-t border-[#222228] px-4 text-[10px] uppercase tracking-[0.18em] text-[#6a6a73]">
@@ -36,6 +39,9 @@ export function StatusBar({
         <span aria-live="polite" className="ml-3 normal-case tracking-normal text-[#5d5d66]">
           {saved ? "сохранено" : "сохраняем…"}
         </span>
+      </span>
+      <span aria-live="polite" role="status" className="normal-case tracking-normal text-[#9a9aa4]">
+        {notice}
       </span>
     </footer>
   );

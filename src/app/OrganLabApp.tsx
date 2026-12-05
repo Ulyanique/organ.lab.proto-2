@@ -1,10 +1,12 @@
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { PRESETS } from "../graph/presets";
 import { useHotkeys } from "../ui/hooks/useHotkeys";
 import { Header } from "../ui/components/Header";
 import { NodePalette } from "../ui/components/NodePalette";
 import { PatchCanvas } from "../ui/components/PatchCanvas";
+import { PatchTransferBar } from "../ui/components/PatchTransferBar";
 import { StatusBar } from "../ui/components/StatusBar";
+import { copyShareLink, exportPatch, importPatchFile } from "./patchTransfer";
 import { usePatchSession } from "./usePatchSession";
 
 /** Root screen: composes the session hook with presentation-only components. */
@@ -26,6 +28,31 @@ export function OrganLabApp() {
 
   const presets = useMemo(() => PRESETS.map(({ id, name }) => ({ id, name })), []);
 
+  const exportCurrentPatch = useCallback(() => {
+    const { fileName } = exportPatch(session.graph, viewport.view);
+    session.flashNotice(`Экспортировано: ${fileName}`);
+  }, [session, viewport.view]);
+
+  const shareCurrentPatch = useCallback(async () => {
+    const { ok } = await copyShareLink(session.graph, viewport.view);
+    session.flashNotice(ok ? "Ссылка скопирована" : "Не удалось скопировать ссылку");
+  }, [session, viewport.view]);
+
+  const importPatch = useCallback(
+    async (file: File) => {
+      const outcome = await importPatchFile(file);
+      if (!outcome.ok) {
+        session.flashNotice(outcome.message);
+        return;
+      }
+      session.importPatch(outcome);
+      session.flashNotice(
+        `Импортировано узлов ${outcome.stats.nodes}, связей ${outcome.stats.edges}`,
+      );
+    },
+    [session],
+  );
+
   return (
     <div className="flex h-full flex-col bg-[#08080a] text-[#cfcfd6]">
       <Header
@@ -35,6 +62,14 @@ export function OrganLabApp() {
         running={session.running}
         onSelectPreset={session.selectPreset}
         onToggleTransport={() => void session.toggleTransport()}
+        transfer={
+          <PatchTransferBar
+            onExport={exportCurrentPatch}
+            onShare={() => void shareCurrentPatch()}
+            onImportFile={(file) => void importPatch(file)}
+            disabled={session.graph.nodes.length === 0}
+          />
+        }
       />
 
       <div className="flex min-h-0 flex-1">
@@ -69,6 +104,7 @@ export function OrganLabApp() {
         nodeCount={session.graph.nodes.length}
         edgeCount={session.graph.edges.length}
         saved={session.saved}
+        notice={session.notice}
       />
     </div>
   );

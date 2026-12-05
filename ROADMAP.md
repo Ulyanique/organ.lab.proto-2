@@ -35,8 +35,12 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 ## v1.2 — Patch interchange
 
-- [ ] **Export / import `.organum.json`** (uses the existing versioned document).
-- [ ] **Share links** via compressed URL fragment, validated by the same zod schema.
+- [x] **Export / import `.organum.json`** — `labs.patch/1` envelope, zod-validated,
+      golden fixtures shared with LABS neighbours (`tests/fixtures/labs-patch-golden.ts`).
+- [x] **Share links** via URL fragment (`#patch=…`), parsed through the same validator
+      and stripped from the address bar after import.
+- [ ] **Compress share links** (LZ-style fragment) — plain JSON is fine for now, but
+      large patches make long URLs.
 - [ ] **Patch library** in localStorage with named slots and thumbnails.
 - [ ] Schema migration framework (`v1 → v2 → …`) with fixture-based tests.
 
@@ -85,7 +89,8 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 These are standing commitments, reviewed every release:
 
-1. **Coverage floor 70%**, target 90% on `core`/`graph`.
+1. **Coverage ratchet** — floor 90% statements/lines, 88% functions, 80% branches; it
+   only rises (measured ~94/96/94/88).
 2. **Zero `any`**, zero upward imports between layers.
 3. **No new dependency** without a note in the PR explaining the alternative.
 4. **Bundle budget**: ≤ 400 kB gzip for the single-file build.

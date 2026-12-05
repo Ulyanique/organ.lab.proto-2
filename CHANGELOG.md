@@ -13,6 +13,14 @@ are generated from those changesets.
 
 ### Added
 
+- **Patch interchange (`labs.patch/1`)** — a versioned, zod-validated exchange envelope
+  (`src/graph/interchange.ts`) shared with LABS neighbours, with golden fixtures in
+  `tests/fixtures/labs-patch-golden.ts`. Export `.organum.json`, import someone else's
+  patch, and share a patch through a `#patch=…` link that wins over the autosaved patch
+  and is stripped from the URL after loading.
+- **Обмен** controls in the header (Экспорт / Ссылка / Импорт) with accessible status
+  feedback in the bottom bar; imports report how many nodes and cables survived
+  validation.
 - **LABS ecosystem membership** documented as a project agreement:
   [`docs/labs.md`](./docs/labs.md) (adoption plan, contributions, honest per-profile
   status), [`docs/adr/0004-labs-ecosystem.md`](./docs/adr/0004-labs-ecosystem.md)
@@ -25,8 +33,13 @@ are generated from those changesets.
 - **`AGENTS.md` §13 "LABS ecosystem"** plus a "definition of done" checklist for
   ecosystem-facing changes.
 
+- **`CONTRIBUTING.md`, `SECURITY.md`**, PR and issue templates — repository hygiene at
+  parity with `organ.lab.proto-1`.
+
 ### Changed
 
+- **`npm run verify` now includes `format:check`**, so the local gate matches CI
+  exactly instead of drifting from it.
 - **CI pipeline relocated to `.github/workflows-updates/ci.yml`** (was
   `docs/ci/github-actions.yml`). The workflow is now stored outside `.github/workflows/`
   on purpose and is activated manually by the repository owner; `docs/ci/README.md`

@@ -134,8 +134,10 @@ uses — do not hard-code pixel sizes elsewhere.
 | Components / hooks                     | Vitest + Testing Library (`jsdom`)     | Query by role/label, not CSS.          |
 | Integration                            | `tests/app`                            | Renders the whole app; audio is faked. |
 
-Coverage gates live in `vitest.config.ts` (70% floor, we currently sit ~92%). Never lower
-a threshold to make a PR green — add the test instead.
+Coverage gates live in `vitest.config.ts` (floor: 90% statements/lines, 88% functions,
+80% branches; we measure ~94/96/94/88). **The ratchet only goes up**: when a number moves
+up, raise the floor in the same PR. Never lower a threshold to make a PR green — add the
+test instead.
 
 Useful commands:
 

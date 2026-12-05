@@ -17,7 +17,9 @@ export default defineConfig({
       reporter: ["text", "html", "lcov"],
       include: ["src/**/*.{ts,tsx}"],
       exclude: ["src/main.tsx", "src/**/*.d.ts", "src/ui/components/**", "src/app/OrganLabApp.tsx"],
-      thresholds: { lines: 70, functions: 70, branches: 70, statements: 70 },
+      // Ratchet: thresholds only ever rise (see AGENTS.md §7). Current floor is a
+      // few points under the measured numbers so honest refactors do not block.
+      thresholds: { lines: 90, functions: 88, branches: 80, statements: 90 },
     },
   },
 });

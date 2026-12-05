@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook } from "@testing-library/react";
 import { usePatchHistory } from "../../src/ui/hooks/usePatchHistory";
 import { useEngineStatus } from "../../src/ui/hooks/useEngineStatus";
+import { useHotkeys } from "../../src/ui/hooks/useHotkeys";
+import { useLatest } from "../../src/ui/hooks/useLatest";
+import { useViewport, worldDelta } from "../../src/ui/hooks/useViewport";
 import { frameSubscriberCount, subscribeFrame } from "../../src/ui/lib/ticker";
 import { buildDefaultGraph } from "../../src/graph/presets";
 import type { EngineStatus } from "../../src/audio/types";
@@ -89,5 +92,148 @@ describe("ticker", () => {
     expect(frameSubscriberCount()).toBe(before + 1);
     unsubscribe();
     expect(frameSubscriberCount()).toBe(before);
+  });
+});
+
+describe("useHotkeys", () => {
+  const fire = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
+
+  it("routes space, undo, redo and fit to the handlers", () => {
+    const handlers = {
+      onToggle: vi.fn(),
+      onUndo: vi.fn(),
+      onRedo: vi.fn(),
+      onFit: vi.fn(),
+    };
+    renderHook(() => useHotkeys(handlers));
+
+    fire({ code: "Space" });
+    fire({ key: "z", ctrlKey: true });
+    fire({ key: "z", ctrlKey: true, shiftKey: true });
+    fire({ key: "y", metaKey: true });
+    fire({ key: "f" });
+
+    expect(handlers.onToggle).toHaveBeenCalledTimes(1);
+    expect(handlers.onUndo).toHaveBeenCalledTimes(1);
+    expect(handlers.onRedo).toHaveBeenCalledTimes(2);
+    expect(handlers.onFit).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores auto-repeat and modifier-space", () => {
+    const handlers = { onToggle: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+    fire({ code: "Space", repeat: true });
+    fire({ code: "Space", ctrlKey: true });
+    expect(handlers.onToggle).not.toHaveBeenCalled();
+  });
+
+  it("does nothing while the user is typing", () => {
+    const handlers = { onToggle: vi.fn(), onUndo: vi.fn(), onFit: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+    const input = document.createElement("input");
+    document.body.append(input);
+    fireEvent.keyDown(input, { code: "Space" });
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "f" });
+
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.append(editable);
+    fireEvent.keyDown(editable, { key: "f" });
+
+    expect(handlers.onToggle).not.toHaveBeenCalled();
+    expect(handlers.onUndo).not.toHaveBeenCalled();
+    expect(handlers.onFit).not.toHaveBeenCalled();
+    input.remove();
+    editable.remove();
+  });
+
+  it("blurs the active element so space never re-triggers a button", () => {
+    const handlers = { onToggle: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+    const button = document.createElement("button");
+    document.body.append(button);
+    button.focus();
+    fire({ code: "Space" });
+    expect(document.activeElement).not.toBe(button);
+    button.remove();
+  });
+
+  it("detaches the listener on unmount", () => {
+    const handlers = { onFit: vi.fn() };
+    const view = renderHook(() => useHotkeys(handlers));
+    view.unmount();
+    fire({ key: "f" });
+    expect(handlers.onFit).not.toHaveBeenCalled();
+  });
+});
+
+describe("useLatest", () => {
+  it("always exposes the newest value without re-subscribing", () => {
+    const { result, rerender } = renderHook(({ value }) => useLatest(value), {
+      initialProps: { value: 1 },
+    });
+    const ref = result.current;
+    expect(ref.current).toBe(1);
+    rerender({ value: 2 });
+    expect(result.current).toBe(ref);
+    expect(ref.current).toBe(2);
+  });
+});
+
+describe("useViewport", () => {
+  const rect = { width: 800, height: 600, left: 0, top: 0 } as DOMRect;
+  const makeContainer = () => {
+    const element = document.createElement("div");
+    element.getBoundingClientRect = () => rect;
+    document.body.append(element);
+    return element;
+  };
+
+  it("reports the container size and refits the camera", () => {
+    const element = makeContainer();
+    const ref = { current: element } as React.RefObject<HTMLDivElement | null>;
+    const nodes = [{ id: "a", type: "clock" as const, x: 0, y: 0, params: {} }];
+    const { result } = renderHook(() => useViewport(ref, nodes));
+
+    expect(result.current.size()).toEqual({ width: 800, height: 600 });
+    act(() => result.current.fit());
+    expect(result.current.view.z).toBeGreaterThan(0);
+    element.remove();
+  });
+
+  it("falls back to a zero size without a container", () => {
+    const ref = { current: null };
+    const { result } = renderHook(() => useViewport(ref, []));
+    expect(result.current.size()).toEqual({ width: 0, height: 0 });
+    act(() => result.current.zoomBy(2));
+    expect(result.current.view.z).toBeGreaterThan(0);
+  });
+
+  it("zooms around the pointer on wheel events", () => {
+    const element = makeContainer();
+    const ref = { current: element } as React.RefObject<HTMLDivElement | null>;
+    const { result } = renderHook(() => useViewport(ref, []));
+    const before = result.current.view.z;
+
+    act(() => {
+      element.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -240, clientX: 100, clientY: 100, bubbles: true }),
+      );
+    });
+    expect(result.current.view.z).not.toBe(before);
+
+    act(() => {
+      element.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 3, deltaMode: 1, clientX: 10, clientY: 10 }),
+      );
+    });
+    expect(result.current.view.z).toBeGreaterThan(0);
+    element.remove();
+  });
+
+  it("computes world-space deltas with the current zoom", () => {
+    expect(worldDelta({ x: 0, y: 0, z: 2 }, 10, 20)).toEqual({ x: 5, y: 10 });
+    expect(worldDelta({ x: 0, y: 0, z: 0 }, 10, 20)).toEqual({ x: 1000, y: 2000 });
   });
 });

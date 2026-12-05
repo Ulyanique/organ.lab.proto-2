@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "./Button";
 import { formatClock } from "../lib/format";
 
@@ -8,6 +9,8 @@ interface HeaderProps {
   running: boolean;
   onSelectPreset: (id: string) => void;
   onToggleTransport: () => void;
+  /** Patch interchange controls (export / link / import). */
+  transfer?: ReactNode;
 }
 
 /** Top bar: brand, preset switcher, transport clock and play/stop. */
@@ -18,6 +21,7 @@ export function Header({
   running,
   onSelectPreset,
   onToggleTransport,
+  transfer,
 }: HeaderProps) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-7 border-b border-[#222228] px-4">
@@ -45,6 +49,7 @@ export function Header({
       </nav>
 
       <div className="ml-auto flex items-center gap-5">
+        {transfer}
         <span className="text-[11px] tabular-nums tracking-[0.1em] text-[#80808a]">
           {formatClock(elapsed)}
         </span>

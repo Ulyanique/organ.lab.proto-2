@@ -12,7 +12,12 @@ const EDITABLE = new Set(["INPUT", "TEXTAREA", "SELECT"]);
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  return EDITABLE.has(target.tagName) || target.isContentEditable;
+  // `isContentEditable` is missing in jsdom and unreliable on detached nodes, so
+  // the attribute walk is the dependable check for rich-text targets.
+  const editableHost =
+    target.closest('[contenteditable=""], [contenteditable="true"]') ??
+    target.closest("[contenteditable]");
+  return EDITABLE.has(target.tagName) || target.isContentEditable || editableHost !== null;
 }
 
 /** Global keyboard shortcuts. All handlers are ignored while typing. */
