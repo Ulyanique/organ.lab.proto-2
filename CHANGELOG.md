@@ -20,7 +20,9 @@ are generated from those changesets.
   layout and landing it on the 8 px grid. Payloads carry the `labs.patch/1#selection`
   marker, are zod-validated and rejected wholesale when foreign — so a fragment can also be
   carried between tabs through the system clipboard without trusting arbitrary text. The
-  browser boundary stays in `src/app/patchTransfer.ts`.
+  browser boundary stays in `src/app/patchTransfer.ts`. The payload contract is
+  [proposed to the ecosystem](./docs/exchange/2026-12-05-organ-proto-2-patch-fragments.md)
+  as the "patch fragment" section of `INTEROPERABILITY.md`.
 - **Command palette** (`Ctrl/Cmd+K`, `src/ui/components/CommandPalette.tsx`) with a pure,
   independently tested model in `src/ui/lib/commands.ts`: 11 node types, 3 presets, the
   patch interchange actions, camera/selection/history actions and one «Перейти» entry per
