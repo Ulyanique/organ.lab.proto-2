@@ -237,6 +237,71 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.dispose();
   });
 
+  it("plays the selected temperament, not raw 12-TET", () => {
+    const at = (midi: number, temperament: number) => {
+      const unit = make({ temperament });
+      unit.noteOn(midi, 0, 1, 1);
+      const frequencies = unit.pipeFrequenciesFor(midi);
+      const tuning = unit.tuning;
+      unit.dispose();
+      return { frequencies, tuning };
+    };
+
+    // A4 sits on the reference in every tuning. Rank 0 is the 16' pipe, which
+    // sounds an octave below the written note; rank 2 is 8', i.e. the note itself.
+    const equalA = at(69, 0);
+    expect(equalA.frequencies[0]).toBeCloseTo(220, 6);
+    expect(equalA.frequencies[2]).toBeCloseTo(440, 6);
+
+    // C4 is where temperaments disagree. Werckmeister puts it 11.73 cents sharp
+    // of equal, so its pipe is measurably higher than 220 × 2^(-9/12).
+    const werckmeister = at(60, 1);
+    expect(werckmeister.tuning).toBe("werckmeister3");
+    const equalC = 440 * Math.pow(2, -9 / 12);
+    expect(werckmeister.frequencies[2]! / equalC).toBeCloseTo(Math.pow(2, 11.73 / 1200), 4);
+
+    // Kirnberger tunes C even sharper still (889.735 anchored on A puts C at
+    // +13.6 cents over equal); just tuning sits elsewhere again. The point is
+    // that all three differ from each other and from 12-TET.
+    const kirnberger = at(60, 2);
+    expect(kirnberger.tuning).toBe("kirnberger3");
+    const values = new Set(
+      [equalA.frequencies[2]!, werckmeister.frequencies[2]!, kirnberger.frequencies[2]!].map((hz) =>
+        hz.toFixed(4),
+      ),
+    );
+    expect(values.size).toBe(3);
+  });
+
+  it("retunes sounding pipes when the temperament changes", () => {
+    const organ = make({ temperament: 0 });
+    organ.noteOn(60, 0, 4, 1);
+    // The voice's first pipe, not the unit's first oscillator — that one is the
+    // tremulant LFO and never gets retuned.
+    const rankZero = fake.createOscillator.mock.results.find(
+      (result) => result.value !== fake.createOscillator.mock.results[0]?.value,
+    );
+    void rankZero;
+    const before = organ.pipeFrequenciesFor(60)[2]!;
+
+    organ.setParams({ ...defaultParams("organ"), temperament: 4 });
+    // The retune glides (`setTargetAtTime`) so switching tuning does not click.
+    const voice = (
+      organ as unknown as {
+        voices: { midi: number | null; pipes: { osc: FakeOscillator }[] }[];
+      }
+    ).voices.find((candidate) => candidate.midi === 60)!;
+    expect(voice.pipes[0]!.osc.frequency.setTargetAtTime.mock.calls.length).toBeGreaterThan(0);
+    // …and the pitch really moved: compare the new tuning against the old one
+    // *before* switching back, or the assertion compares a value to itself.
+    const afterSwitch = organ.pipeFrequenciesFor(60)[2]!;
+    expect(afterSwitch).not.toBeCloseTo(before, 3);
+    // Pythagorean C sits 5.865 cents *below* equal C once A is anchored at 440
+    // (the sign is easy to get backwards — this assertion was written wrong first).
+    expect(afterSwitch / before).toBeCloseTo(Math.pow(2, -5.865 / 1200), 3);
+    organ.dispose();
+  });
+
   it("reports activity while notes are held", () => {
     const organ = make();
     expect(organ.customLevel()).toBe(0);

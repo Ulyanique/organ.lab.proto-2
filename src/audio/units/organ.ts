@@ -1,4 +1,4 @@
-import { midiToFreq } from "../../core/music";
+import { TEMPERAMENTS, frequencyIn, temperamentById } from "../../core/temperament";
 import { globalRng, type Rng } from "../../core/random";
 import type { Params } from "../../graph/specTypes";
 import type { NoteReceiver } from "../types";
@@ -137,6 +137,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private voices: Voice[] = [];
   private bars: readonly number[] = [];
   private barsKey = "";
+  private temperamentKey = "";
   private activeVoices = 0;
   private readonly rng: Rng;
 
@@ -180,6 +181,23 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.amDepth.gain.setTargetAtTime(tremulant * 0.3, now, 0.1);
     this.vibratoDepth.gain.setTargetAtTime(tremulant * 10, now, 0.1);
 
+    // A temperament change retunes sounding pipes as well: switching the tuning
+    // while a chord is held must be audible, or the control feels broken.
+    const temperamentKey = String(Math.round(this.num("temperament")));
+    if (temperamentKey !== this.temperamentKey) {
+      this.temperamentKey = temperamentKey;
+      for (const voice of this.voices) {
+        if (voice.midi === null) continue;
+        for (const pipe of voice.pipes) {
+          pipe.osc.frequency.setTargetAtTime(
+            this.pipeFrequency(voice.midi, pipe.harmonic),
+            now,
+            0.02,
+          );
+        }
+      }
+    }
+
     const raw = this.params.bars;
     const bars = Array.isArray(raw) ? raw : [];
     const key = bars.join(",");
@@ -203,9 +221,21 @@ export class OrganUnit extends Unit implements NoteReceiver {
     });
   }
 
-  /** Frequency that a pipe of this harmonic should sound for `midi`. */
+  /** The temperament currently selected by the `temperament` choice param. */
+  private get temperament() {
+    const index = Math.round(this.num("temperament"));
+    return temperamentById(TEMPERAMENTS[index]?.id ?? "equal");
+  }
+
+  /**
+   * Frequency of one pipe.
+   *
+   * The 8′ rank sounds an octave below the written note, so the temperament is
+   * applied to the note first and the footage factor after — tuning is a property
+   * of the pipe's pitch, not of the rank.
+   */
   private pipeFrequency(midi: number, harmonic: number): number {
-    return (midiToFreq(midi) / 2) * harmonic;
+    return (frequencyIn(midi, this.temperament) / 2) * harmonic;
   }
 
   /** Build a voice: one pipe per drawbar rank, all of them always present. */
@@ -350,6 +380,11 @@ export class OrganUnit extends Unit implements NoteReceiver {
     gain.exponentialRampToValueAtTime(0.0001, start + 0.2);
   }
 
+  /** Id of the temperament in use, for tests and telemetry. */
+  get tuning(): string {
+    return this.temperament.id;
+  }
+
   /** Number of pipes a voice carries, for tests and telemetry. */
   get ranks(): number {
     return this.voices[0]?.pipes.length ?? HARMONICS.length;
@@ -368,6 +403,12 @@ export class OrganUnit extends Unit implements NoteReceiver {
   /** Chiff chain gain for the voice holding `midi`, for tests and diagnostics. */
   chiffGainFor(midi: number): GainNode | null {
     return this.voices.find((voice) => voice.midi === midi)?.chiffGain ?? null;
+  }
+
+  /** Pipe frequencies of the voice holding `midi`, in drawbar order. */
+  pipeFrequenciesFor(midi: number): readonly (number | null)[] {
+    const voice = this.voices.find((candidate) => candidate.midi === midi);
+    return (voice?.pipes ?? []).map((pipe) => pipe.osc.frequency.value ?? null);
   }
 
   /** Gain nodes of the ranks, in drawbar order, for the voice holding `midi`. */

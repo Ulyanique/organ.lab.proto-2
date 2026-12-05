@@ -29,6 +29,14 @@ are generated from those changesets.
 
 ### Added
 
+- **Historical temperaments.** Five tunings — 12-TET, Werckmeister III, Kirnberger III, 5-limit
+  just and Pythagorean — selectable per organ node (`Строй`). The tables are the published ones,
+  verified in `tests/core/temperament.test.ts`, and the difference is measurable: Kirnberger
+  gives a **pure 386.314-cent C–E third** (5:4 exactly) where equal temperament gives 400.
+  Presets pick a tuning to match their character: «Крипта» and «Бездна» use Kirnberger.
+  Deviations are anchored on **A**, not C, so the reference pitch stays put — without that
+  subtraction the whole organ plays 11.7 cents flat of its own table. Switching tuning re-glides
+  sounding pipes, so changing the stop mid-chord is audible and click-free.
 - **`npm run where <узел|параметр>`** — node specs are split by category (`generators.ts`,
   `sound.ts`, `timeAndKey.ts`, `output.ts`) and editing the wrong one fails silently, which is
   exactly how a Harmony slider was hunted for in `filter.ts`. The helper reads the spec sources

@@ -126,6 +126,12 @@ many pipes; it is a synth, not an organ. Drawbar level maps through `drawbarGain
 off), and phase through a one-harmonic `PeriodicWave` — an `OscillatorNode` has no phase knob, so
 `phasedWave(ctx, φ)` is the only exact way to set it.
 
+**A temperament is measured against A, not against C.** Published tuning tables are chains from
+C, but an instrument is tuned from A — subtract A's own offset before applying a deviation, or
+Werckmeister III plays at A = 437 Hz and the whole organ sits 11.7 cents flat of its own table
+(a test caught exactly that). Temperament maths lives in `src/core/temperament.ts` and is pure;
+the tables are checked against published values, never against the implementation's own output.
+
 **Nothing is allocated on the audio path.** Voices are a fixed pool built in `onParams`, never
 in `noteOn`: `tests/audio/units.test.ts` asserts zero oscillator/gain/panner/filter/buffer
 allocations across 64 notes. Envelopes start at silence with `setValueAtTime(0, start)` —

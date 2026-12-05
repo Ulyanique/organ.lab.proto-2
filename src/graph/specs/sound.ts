@@ -1,3 +1,4 @@
+import { DEFAULT_TEMPERAMENT, TEMPERAMENTS } from "../../core/temperament";
 import type { NodeSpec } from "../specTypes";
 
 /** Drawbars: 16', 5⅓', 8', 4', 2⅔', 2', 1⅗', 1⅓', 1' */
@@ -42,6 +43,16 @@ export const SOUND_SPECS: readonly NodeSpec[] = [
         key: "bars",
         def: [...ORGAN_PRESETS[0].bars],
         touch: { preset: CUSTOM_PRESET },
+      },
+      {
+        kind: "choice",
+        key: "temperament",
+        label: "Строй",
+        options: TEMPERAMENTS.map((temperament) => temperament.name),
+        // Equal temperament by default: it is what a listener expects when they
+        // open the instrument, and the historic tunings are a choice, not a
+        // surprise.
+        def: TEMPERAMENTS.findIndex((temperament) => temperament.id === DEFAULT_TEMPERAMENT),
       },
       {
         kind: "slider",

@@ -91,6 +91,7 @@ export const PRESETS: readonly PresetDef[] = [
         melody: { density: 0.3, octave: 4, range: 9, rest: 0.5, memory: 0.6, evolve: 0.5 },
         organLow: {
           preset: 0,
+          temperament: 2,
           bars: [8, 2, 6, 3, 0, 1, 0, 0, 0],
           attack: 1.1,
           release: 3,
@@ -102,6 +103,7 @@ export const PRESETS: readonly PresetDef[] = [
         },
         organHigh: {
           preset: 2,
+          temperament: 1,
           bars: [2, 0, 8, 3, 0, 2, 0, 0, 0],
           attack: 0.35,
           release: 2.2,
@@ -131,6 +133,7 @@ export const PRESETS: readonly PresetDef[] = [
         melody: { density: 0.5, octave: 4, range: 11, rest: 0.35, memory: 0.7, evolve: 0.6 },
         organLow: {
           preset: 1,
+          temperament: 2,
           bars: [4, 0, 8, 6, 3, 4, 0, 2, 1],
           attack: 0.9,
           release: 3.2,
@@ -142,6 +145,7 @@ export const PRESETS: readonly PresetDef[] = [
         },
         organHigh: {
           preset: 4,
+          temperament: 0,
           bars: [8, 5, 8, 8, 6, 7, 5, 4, 5],
           attack: 0.5,
           release: 2.8,
@@ -171,6 +175,7 @@ export const PRESETS: readonly PresetDef[] = [
         melody: { density: 0.15, octave: 3, range: 8, rest: 0.8, memory: 0.8, evolve: 0.7 },
         organLow: {
           preset: 3,
+          temperament: 0,
           bars: [8, 7, 4, 0, 0, 0, 0, 0, 0],
           attack: 1.8,
           release: 4.5,
@@ -182,6 +187,7 @@ export const PRESETS: readonly PresetDef[] = [
         },
         organHigh: {
           preset: 5,
+          temperament: 0,
           bars: [6, 0, 8, 7, 6, 7, 6, 5, 4],
           attack: 0.9,
           release: 4,
