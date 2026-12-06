@@ -97,6 +97,10 @@ export class FakeAudioContext {
     this.state = "running";
     return Promise.resolve();
   });
+  close = vi.fn(() => {
+    this.state = "closed";
+    return Promise.resolve();
+  });
   suspend = vi.fn(() => {
     this.state = "suspended";
     return Promise.resolve();

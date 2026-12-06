@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../audio/engine";
+import { playTestTone } from "../audio/diagnostic";
 import type { NodeType } from "../core/schema";
 import type { Params } from "../graph/spec";
 import { PRESETS, buildDefaultGraph } from "../graph/presets";
@@ -93,6 +94,16 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
       console.error("[audio] failed to start", error);
       setRunning(engine.running);
       setNotice("Не удалось запустить звук. Проверьте настройки браузера и консоль.");
+    }
+  }, []);
+
+  const testAudio = useCallback(async () => {
+    try {
+      await playTestTone();
+      setNotice("Тестовый сигнал: слышен ли короткий тон?");
+    } catch (error) {
+      console.error("[audio] test tone failed", error);
+      setNotice("Не удалось запустить тест звука. Проверьте консоль браузера.");
     }
   }, []);
 
@@ -403,6 +414,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     saved,
     activePreset,
     toggleTransport,
+    testAudio,
     selectPreset,
     addNode,
     moveNode,

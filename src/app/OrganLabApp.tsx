@@ -181,6 +181,7 @@ export function OrganLabApp() {
         running={session.running}
         onSelectPreset={session.selectPreset}
         onToggleTransport={() => void session.toggleTransport()}
+        onTestAudio={() => void session.testAudio()}
         history={
           <HistoryControls
             snapshot={history.snapshot}
