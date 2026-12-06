@@ -37,6 +37,7 @@
 | [`organ-proto-2-labs-onboarding-2026-12-05.md`](./exchange/organ-proto-2-labs-onboarding-2026-12-05.md) | Вступление в LABS: практики, заимствования, вклад                    | все проекты LABS            |
 | [`organ-proto-2-patch-fragments-2026-12-05.md`](./exchange/organ-proto-2-patch-fragments-2026-12-05.md) | Фрагменты патча `labs.patch/1#selection`: правила переноса выделения | proto-1, `parts.*`, `mat.*` |
 | [`organ-proto-2-link-codec-2026-12-05.md`](./exchange/organ-proto-2-link-codec-2026-12-05.md)           | Транспорт ссылок `lz:`: LZSS + base64url, обратная совместимость     | proto-1, `parts.*`, `mat.*` |
+| [`organ-proto-2-patch-schema-2026-12-05.md`](./exchange/organ-proto-2-patch-schema-2026-12-05.md)       | Новые параметры узла: копулы органа (4′ / 16′) и модель гармонии     | proto-1, `parts.*`, `mat.*` |
 
 ## Инфраструктура
 
