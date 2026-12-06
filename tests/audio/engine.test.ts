@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Engine } from "../../src/audio/engine";
 import { addNode, connect, createNode } from "../../src/graph/mutations";
 import type { Graph, PortRef } from "../../src/graph/types";
-import { installFakeAudioContext, type FakeAudioContext } from "../fakes/audioContext";
+import {
+  installFakeAudioContext,
+  type FakeAudioContext,
+  type FakeAnalyser,
+} from "../fakes/audioContext";
 
 const out = (node: string, port = 0): PortRef => ({ node, port, dir: "out" });
 const into = (node: string, port = 0): PortRef => ({ node, port, dir: "in" });
@@ -93,6 +97,26 @@ describe("Engine graph mirroring", () => {
 });
 
 describe("Engine telemetry", () => {
+  it("reports levels before and after the master bus", async () => {
+    expect(engine.outputDiagnostics()).toBeNull();
+    await engine.start();
+    const masterAnalyser = fake.createAnalyser.mock.results[0].value as FakeAnalyser;
+    const inputAnalyser = fake.createAnalyser.mock.results[1].value as FakeAnalyser;
+    masterAnalyser.getFloatTimeDomainData.mockImplementation((samples: Float32Array) => {
+      samples[0] = -0.25;
+    });
+    inputAnalyser.getFloatTimeDomainData.mockImplementation((samples: Float32Array) => {
+      samples[0] = 0.5;
+    });
+    expect(engine.master.connect).toHaveBeenCalledWith(masterAnalyser);
+    expect(masterAnalyser.connect).toHaveBeenCalledWith(fake.destination);
+    expect(engine.outputDiagnostics()).toMatchObject({
+      state: "running",
+      input: 0.5,
+      output: 0.25,
+    });
+  });
+
   it("tracks pulses per node with decay", async () => {
     await engine.start();
     fake.currentTime = 1;

@@ -10,6 +10,7 @@ interface HeaderProps {
   onSelectPreset: (id: string) => void;
   onToggleTransport: () => void;
   onTestAudio?: () => void;
+  onInspectAudio?: () => void;
   /** Patch interchange controls (export / link / import). */
   transfer?: ReactNode;
   /** Undo/redo affordances; rendered as a pair with the history popover. */
@@ -40,6 +41,7 @@ export function Header({
   onSelectPreset,
   onToggleTransport,
   onTestAudio,
+  onInspectAudio,
   transfer,
   history,
   library,
@@ -92,6 +94,11 @@ export function Header({
           <span className="hidden text-[11px] tabular-nums tracking-[0.1em] text-[#80808a] md:inline">
             {formatClock(elapsed)}
           </span>
+        )}
+        {onInspectAudio && (
+          <Button variant="outline" onClick={onInspectAudio} title="Проверить уровень аудиосигнала">
+            Диагностика
+          </Button>
         )}
         {onTestAudio && (
           <Button variant="outline" onClick={onTestAudio} title="Проверить звук напрямую">

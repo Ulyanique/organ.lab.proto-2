@@ -97,6 +97,17 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     }
   }, []);
 
+  const inspectAudio = useCallback(() => {
+    const result = engine.outputDiagnostics();
+    if (!result || !engine.running) {
+      setNotice("Сначала запустите инструмент, затем нажмите «Диагностика».");
+      return;
+    }
+    setNotice(
+      `Аудио: ${result.state} · усиление ${result.gain.toFixed(2)} · вход ${result.input.toFixed(4)} · выход ${result.output.toFixed(4)}`,
+    );
+  }, []);
+
   const testAudio = useCallback(async () => {
     try {
       await playTestTone();
@@ -378,7 +389,10 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   const flashNotice = useCallback((message: string) => setNotice(message), []);
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 4000);
+    const timer = window.setTimeout(
+      () => setNotice(null),
+      notice.startsWith("Аудио:") ? 30000 : 4000,
+    );
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -415,6 +429,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     activePreset,
     toggleTransport,
     testAudio,
+    inspectAudio,
     selectPreset,
     addNode,
     moveNode,

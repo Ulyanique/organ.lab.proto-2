@@ -44,6 +44,7 @@ const UNIT_FACTORY = { ...GENERATOR_FACTORY, ...SOUND_FACTORY };
 export class Engine implements UnitHost {
   private ctxInternal: AudioContext | null = null;
   private masterInternal: GainNode | null = null;
+  private masterAnalyser: AnalyserNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private graph: Graph = { nodes: [], edges: [] };
   private runtime: Reconciliation = { units: new Map(), audioEdges: new Map(), generators: [] };
@@ -130,7 +131,11 @@ export class Engine implements UnitHost {
     this.ctxInternal = ctx;
     const master = ctx.createGain();
     master.gain.value = 0;
-    master.connect(ctx.destination);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
+    this.masterAnalyser = analyser;
     this.masterInternal = master;
     const length = ctx.sampleRate * 2;
     const noise = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -223,6 +228,28 @@ export class Engine implements UnitHost {
       if (unit instanceof OutputUnit) return unit.analyser;
     }
     return null;
+  }
+
+  /** Instantaneous levels before the output compressor and after the master bus. */
+  outputDiagnostics(): {
+    state: AudioContextState;
+    gain: number;
+    input: number;
+    output: number;
+  } | null {
+    if (!this.ctxInternal || !this.masterInternal || !this.masterAnalyser) return null;
+    const peak = (analyser: AnalyserNode | null): number => {
+      if (!analyser) return 0;
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      return samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+    };
+    return {
+      state: this.ctxInternal.state,
+      gain: this.masterInternal.gain.value,
+      input: peak(this.getAnalyser()),
+      output: peak(this.masterAnalyser),
+    };
   }
 
   status(): EngineStatus {
