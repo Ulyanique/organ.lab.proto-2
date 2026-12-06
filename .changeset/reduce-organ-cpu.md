@@ -2,4 +2,4 @@
 "organum-infinitum": patch
 ---
 
-Create organ voices as needed instead of running the entire 24-voice pool per organ from startup. Reuse voices and keep the existing polyphony limit and couplers.
+Use a preallocated eight-voice pool per organ and create coupler ranks only when enabled, reducing audio load without constructing voices while notes are scheduled. Dense patches may steal voices sooner than the previous 24-voice pool.

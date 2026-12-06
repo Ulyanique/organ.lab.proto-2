@@ -86,8 +86,8 @@ interface Voice {
   /**
    * Pipe registers. `registers[0]` is always the main set at the written pitch.
    * `registers[1]` is the 4′ coupler (+12 semitones), `registers[2]` the 16′ coupler (−12).
-   * Inactive registers are muted (gain → 0) but keep their oscillators running,
-   * so switching a coupler on/off is pure gain automation — nothing allocated.
+   * Coupler ranks are created on first enable; subsequently they are muted when
+   * disabled and reused when re-enabled.
    */
   readonly registers: Pipe[][];
   readonly envelope: GainNode;
@@ -111,25 +111,12 @@ export interface OrganDeps {
 /** Shortest audible pipe start, so a messy schedule can never stall the pool. */
 const MIN_RELEASE = 0.05;
 
-/**
- * Fixed polyphony.
- *
- * A full organ chord across three manuals plus pedal is ~20 pipes; 24 voices
- * covers it with headroom for long releases. Fixed rather than unbounded: a
- * runaway generator must not be able to allocate without limit, and stealing the
- * oldest voice is musically better than silence (an organ's wind supply does the
- * same).
- */
-const MAX_POOL = 24;
+/** Limit per-organ polyphony to keep the audio render thread responsive. */
+const MAX_POOL = 8;
 
 /**
- * Pipe organ with a bounded, reusable pipe pool.
- *
- * The previous implementation created an oscillator per note and disposed of it
- * after the note, which on a dense patch means dozens of allocations per second —
- * the classic source of clicks and GC pauses during playback. Each rank starts
- * once when a voice is first needed. Voices are retained and reused, up to a
- * fixed limit, so typical patches do not run hundreds of unused oscillators.
+ * A small preallocated voice pool avoids graph construction during note
+ * scheduling. Coupler ranks are created only if the user enables them.
  */
 export class OrganUnit extends Unit implements NoteReceiver {
   private readonly ctx: AudioContext;
@@ -203,6 +190,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.lfo.start();
 
     this.output = this.levelNode;
+    while (this.voices.length < MAX_POOL) this.voices.push(this.createVoice());
     this.onParams();
   }
 
@@ -267,6 +255,15 @@ export class OrganUnit extends Unit implements NoteReceiver {
     const coupler4On = this.num("coupler4") > 0.5;
     const coupler16On = this.num("coupler16") > 0.5;
     for (const voice of this.voices) {
+      for (const [index, enabled] of [
+        [1, coupler4On],
+        [2, coupler16On],
+      ] as const) {
+        if (enabled && voice.registers[index].length === 0) {
+          voice.registers[index] = this.buildRegister();
+          this.connectRegister(voice.registers[index], voice.envelope, true);
+        }
+      }
       if (voice.midi === null) continue;
       // Register 1 = 4′ kopula (+12 semitones), register 2 = 16′ kopula (−12).
       this.setRegisterGain(voice.registers[1], voice.midi, coupler4On ? 12 : null, now);
@@ -289,6 +286,11 @@ export class OrganUnit extends Unit implements NoteReceiver {
       pipe.level = level;
       pipe.gain.gain.setTargetAtTime(drawbarGain(level) * 0.13, now, 0.03);
       if (active) {
+        pipe.osc.frequency.setTargetAtTime(
+          this.pipeFrequency(midi, pipe.harmonic, transpose),
+          now,
+          0.02,
+        );
         pipe.osc.detune.setTargetAtTime(pipeDetune(rank, ensemble), now, 0.05);
       }
     });
@@ -366,7 +368,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
     envelope.connect(panner);
     panner.connect(this.bus);
 
-    const registers: Pipe[][] = [this.buildRegister(), this.buildRegister(), this.buildRegister()];
+    const registers: Pipe[][] = [this.buildRegister(), [], []];
     this.connectRegister(registers[0], envelope, false); // main: sounds
     this.connectRegister(registers[1], envelope, true); // 4′ coupler: muted until kopula on
     this.connectRegister(registers[2], envelope, true); // 16′ coupler: muted until kopula on
@@ -394,12 +396,6 @@ export class OrganUnit extends Unit implements NoteReceiver {
     if (same) return same;
     const free = this.voices.find((voice) => voice.midi === null || voice.end <= now);
     if (free) return free;
-    // Grow only when existing voices are busy, up to the polyphony limit.
-    if (this.voices.length < MAX_POOL) {
-      const created = this.createVoice();
-      this.voices.push(created);
-      return created;
-    }
     // Steal the voice that will have finished soonest.
     return this.voices.reduce((oldest, voice) => (voice.end < oldest.end ? voice : oldest));
   }

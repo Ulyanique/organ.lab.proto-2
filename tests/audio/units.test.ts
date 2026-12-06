@@ -49,12 +49,11 @@ describe("OrganUnit — one rank, one pipe", () => {
   const make = (params: Params = {}) =>
     new OrganUnit(host, "o", { ...defaultParams("organ"), ...params }, { rng: createRng(1) });
 
-  it("creates pipes only when a voice is needed", () => {
+  it("preallocates only the main ranks for a small voice pool", () => {
     const organ = make();
-    // Only the shared tremulant runs before the first note.
-    expect(fake.createOscillator.mock.calls.length).toBe(1);
+    expect(fake.createOscillator.mock.calls.length).toBe(1 + 8 * HARMONICS.length);
     organ.noteOn(60, 1, 1, 0.5);
-    expect(fake.createOscillator.mock.calls.length).toBe(1 + 3 * HARMONICS.length);
+    expect(fake.createOscillator.mock.calls.length).toBe(1 + 8 * HARMONICS.length);
     expect(organ.ranks).toBe(HARMONICS.length);
     organ.dispose();
   });
@@ -72,9 +71,9 @@ describe("OrganUnit — one rank, one pipe", () => {
 
   it("reuses allocated voices once the pool reaches its limit", () => {
     const organ = make({ chiff: 0.5, ensemble: 1 });
-    for (let i = 0; i < 24; i++) organ.noteOn(48 + i, 0, 10, 0.7);
+    for (let i = 0; i < 8; i++) organ.noteOn(48 + i, 0, 10, 0.7);
     const created = fake.createOscillator.mock.calls.length;
-    expect(created).toBe(1 + 24 * 3 * HARMONICS.length);
+    expect(created).toBe(1 + 8 * HARMONICS.length);
     for (let i = 0; i < 10; i++) organ.noteOn(80 + i, 0, 10, 0.7);
     expect(fake.createOscillator.mock.calls.length).toBe(created);
     organ.dispose();
@@ -145,9 +144,9 @@ describe("OrganUnit — one rank, one pipe", () => {
 
   it("keeps polyphony bounded and steals the oldest voice", () => {
     const organ = make();
-    // More notes than the pool: this must not allocate a 25th voice.
+    // More notes than the pool must not grow it.
     for (let index = 0; index < 40; index += 1) organ.noteOn(48 + index, 0, 1, 0.5);
-    expect(organ.sounding).toBeLessThanOrEqual(24);
+    expect(organ.sounding).toBeLessThanOrEqual(8);
     organ.dispose();
   });
 
@@ -334,13 +333,9 @@ describe("OrganUnit — one rank, one pipe", () => {
         }[];
       }
     ).voices.find((candidate) => candidate.midi === 60)!;
-    // Both coupler registers start muted (gain → 0).
-    for (const regIndex of [1, 2]) {
-      for (const pipe of voice.registers[regIndex]!) {
-        const last = pipe.gain.gain.setValueAtTime.mock.calls.at(-1)!;
-        expect(last[0]).toBe(0);
-      }
-    }
+    // Disabled couplers do not allocate or run any oscillators.
+    expect(voice.registers[1]).toHaveLength(0);
+    expect(voice.registers[2]).toHaveLength(0);
     organ.dispose();
   });
 
@@ -355,12 +350,11 @@ describe("OrganUnit — one rank, one pipe", () => {
         }[];
       }
     ).voices.find((candidate) => candidate.midi === 60)!;
-    const before = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.length;
+    expect(voice.registers[1]).toHaveLength(0);
 
     organ.setParams({ ...defaultParams("organ"), coupler4: 1 });
 
-    const after = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.length;
-    expect(after).toBeGreaterThan(before);
+    expect(voice.registers[1]).toHaveLength(HARMONICS.length);
     // The newly activated register aims at an audible drawbar level, not silence.
     const last = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.at(-1)!;
     expect(last[0]).toBeGreaterThan(0);
