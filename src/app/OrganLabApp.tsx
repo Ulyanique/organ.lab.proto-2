@@ -1,5 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { PRESETS } from "../graph/presets";
+import { engine } from "../audio/engine";
+import { captureAudioReport } from "../audio/audioReport";
+import { version } from "../../package.json";
+import { AudioReportDialog } from "../ui/components/AudioReportDialog";
 import { useDevice } from "../ui/hooks/useDevice";
 import { useHotkeys } from "../ui/hooks/useHotkeys";
 import { Header } from "../ui/components/Header";
@@ -18,6 +22,10 @@ export function OrganLabApp() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [audioReport, setAudioReport] = useState<string | null>(null);
+  const closeAudioReport = useCallback(() => setAudioReport(null), []);
+  const refreshAudioReport = () =>
+    setAudioReport(captureAudioReport(engine, navigator.userAgent, version));
   const session = usePatchSession(containerRef);
   const device = useDevice();
   const { history, viewport, status } = session;
@@ -178,6 +186,7 @@ export function OrganLabApp() {
         onToggleTransport={() => void session.toggleTransport()}
         onTestAudio={() => void (session.running ? session.testEngineAudio() : session.testAudio())}
         onInspectAudio={session.inspectAudio}
+        onAudioReport={refreshAudioReport}
         history={
           <HistoryControls
             snapshot={history.snapshot}
@@ -262,6 +271,13 @@ export function OrganLabApp() {
         />
       )}
 
+      {audioReport !== null && (
+        <AudioReportDialog
+          report={audioReport}
+          onRefresh={refreshAudioReport}
+          onClose={closeAudioReport}
+        />
+      )}
       <StatusBar
         running={session.running}
         keyName={status.key}

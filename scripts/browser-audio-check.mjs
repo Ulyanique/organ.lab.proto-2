@@ -58,9 +58,48 @@ try {
     if (message.type() === "error") errors.push(message.text());
   });
   await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: "networkidle" });
+  // Reports are previewed locally and must not create an AudioContext or copy
+  // anything until explicitly requested.
+  await page.evaluate(() => {
+    window.__reportCopies = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text) => window.__reportCopies.push(text) },
+    });
+  });
+  const soundMenu = page.locator("summary").filter({ hasText: "Звук" });
+  await soundMenu.click();
+  await page.getByRole("button", { name: "Отчёт о звуке" }).click();
+  let reportDialog = page.getByRole("dialog", { name: "Отчёт о звуке" });
+  let reportText = await reportDialog.getByRole("textbox").inputValue();
+  assert.match(reportText, /AudioContext: не создан/);
+  assert.equal(await page.evaluate(() => window.__reportCopies.length), 0);
+  assert.equal(
+    await page.evaluate(async () => (await import("/src/audio/engine.ts")).engine.context),
+    null,
+  );
+  await page.keyboard.press("Escape");
+  await soundMenu.click();
   await page.getByRole("button", { name: "Крипта", exact: true }).click();
   await page.getByRole("button", { name: /Запуск/ }).click();
   await page.getByRole("button", { name: /Стоп/ }).waitFor();
+  await soundMenu.click();
+  await page.getByRole("button", { name: "Отчёт о звуке" }).click();
+  reportDialog = page.getByRole("dialog", { name: "Отчёт о звуке" });
+  reportText = await reportDialog.getByRole("textbox").inputValue();
+  assert.match(reportText, /AudioContext: running/);
+  assert.match(reportText, /Частота: \d+ Гц/);
+  assert(!reportText.includes(page.url()), "report must not contain the page URL");
+  assert(
+    !reportText.includes(await page.evaluate(() => navigator.userAgent)),
+    "report must not contain raw user agent",
+  );
+  assert.equal(await page.evaluate(() => window.__reportCopies.length), 0);
+  await reportDialog.getByRole("button", { name: "Скопировать отчёт" }).click();
+  assert.equal(await page.evaluate(() => window.__reportCopies[0]), reportText);
+  await reportDialog.getByRole("button", { name: "Закрыть" }).click();
+  await soundMenu.click();
+  console.log("PASS: private audio report preview and explicit copy");
 
   // The control is per organ and changing it while playing must preserve output.
   const voices = page.getByRole("slider", { name: "Голоса органа" }).first();

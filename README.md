@@ -261,3 +261,16 @@ screens the search field does not open the keyboard until tapped. Nodes added
 from this menu appear near the point where it was opened, snapped to the grid
 and shifted inward at the viewport edges. The command palette still adds nodes
 near the viewport center.
+
+### Audio report
+
+Under **Звук → Отчёт о звуке**, preview a local snapshot of the app version,
+coarse browser/OS labels, AudioContext state and latency fields, approximate
+active voices, scheduler telemetry and instantaneous signal levels. Refresh it
+while reproducing a problem, then explicitly copy it if you want to share it.
+The app does not send the report automatically. It excludes the patch, node
+settings, page URL, browser's full user-agent string and clipboard contents.
+If clipboard permission is unavailable, the report text is selected for manual
+copying. A stopped instrument does not need to be started to open the report;
+its signal levels are marked unmeasured. Levels are snapshots, not proof of
+sound from physical speakers, and scheduler delay is not CPU/audio-thread load.

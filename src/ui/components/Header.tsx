@@ -11,6 +11,7 @@ interface HeaderProps {
   onToggleTransport: () => void;
   onTestAudio?: () => void;
   onInspectAudio?: () => void;
+  onAudioReport?: () => void;
   /** Patch interchange controls (export / link / import). */
   transfer?: ReactNode;
   /** Undo/redo affordances; rendered as a pair with the history popover. */
@@ -42,6 +43,7 @@ export function Header({
   onToggleTransport,
   onTestAudio,
   onInspectAudio,
+  onAudioReport,
   transfer,
   history,
   library,
@@ -95,7 +97,7 @@ export function Header({
             {formatClock(elapsed)}
           </span>
         )}
-        {(onInspectAudio || onTestAudio) && (
+        {(onInspectAudio || onTestAudio || onAudioReport) && (
           <details className="relative">
             <summary className="cursor-pointer list-none border border-[#2a2a31] px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em] hover:border-[#55555e]">
               Звук
@@ -104,6 +106,11 @@ export function Header({
               {onInspectAudio && (
                 <Button variant="outline" onClick={onInspectAudio}>
                   Диагностика
+                </Button>
+              )}
+              {onAudioReport && (
+                <Button variant="outline" onClick={onAudioReport}>
+                  Отчёт о звуке
                 </Button>
               )}
               {onTestAudio && (
