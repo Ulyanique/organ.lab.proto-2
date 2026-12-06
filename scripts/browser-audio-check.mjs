@@ -254,6 +254,39 @@ try {
     "output frequently silent at maximum polyphony",
   );
 
+  const resize = await page.evaluate(async () => {
+    const engine = (await import("/src/audio/engine.ts")).engine;
+    const graph = (await import("/src/graph/presets.ts")).buildDefaultGraph();
+    engine.setGraph(graph);
+    const expanded = {
+      ...graph,
+      nodes: graph.nodes.map((node) =>
+        node.type === "organ" ? { ...node, params: { ...node.params, polyphony: 24 } } : node,
+      ),
+    };
+    const before = performance.now();
+    engine.setGraph(expanded);
+    const synchronousMs = performance.now() - before;
+    const counts = () => [
+      engine.runtime.units.get("orgL").voices.length,
+      engine.runtime.units.get("orgH").voices.length,
+    ];
+    const initial = counts();
+    const deadline = performance.now() + 5000;
+    while (counts().some((value) => value !== 24) && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { synchronousMs, initial, final: counts(), elapsedMs: performance.now() - before };
+  });
+  console.log(
+    `Graph update 8→24 on both organs: sync ${resize.synchronousMs.toFixed(1)} ms, warm-up ${resize.elapsedMs.toFixed(1)} ms, pools ${resize.initial} → ${resize.final}`,
+  );
+  assert.deepEqual(resize.final, [24, 24], "both voice pools must reach the requested limit");
+  assert(
+    resize.initial.every((count) => count === 8),
+    "spare voices should not be created synchronously",
+  );
+
   for (const name of ["Крипта", "Ночная служба", "Бездна"]) {
     await page.getByRole("button", { name, exact: true }).click();
     // The context is imported from the running app, not a mocked AudioContext.

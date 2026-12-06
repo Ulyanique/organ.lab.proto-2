@@ -211,8 +211,9 @@ up. Current measurement is ~96% lines.
 ### Polyphony and audio stability
 
 Each Organ node has a **Голоса органа** control from 1 to 24 (default 8), saved
-with the patch. Increasing it creates more oscillators; enabled couplers increase
-that cost further. Reduce it if playback clicks or drops out. Changes can affect
+with the patch. Increasing it creates spare voices incrementally in small tasks;
+if a note arrives before warming finishes, a voice is created immediately so the
+requested polyphony is available. Enabled couplers increase the cost further. Reduce it if playback clicks or drops out. Changes can affect
 sounding notes, especially when lowering the limit. The status bar shows the
 maximum scheduling-message delay over the last five seconds; it is **not CPU or
 audio-thread utilisation** and does not detect every audio dropout. Background

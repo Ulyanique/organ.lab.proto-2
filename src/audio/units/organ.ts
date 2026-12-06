@@ -119,6 +119,8 @@ const MIN_RELEASE = 0.05;
 const DEFAULT_POOL = 8;
 const MAX_POOL = 24;
 const VOICE_FADE_SECONDS = 0.06;
+/** Yield between spare-voice allocations so graph updates do not monopolize the UI. */
+const VOICE_BUILD_INTERVAL_MS = 8;
 
 /**
  * A small preallocated voice pool avoids graph construction during note
@@ -147,6 +149,9 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private readonly makeup: GainNode;
   private readonly waves: PeriodicWave[];
   private voices: Voice[] = [];
+  private poolLimit = DEFAULT_POOL;
+  private initialPoolBuilt = false;
+  private buildTimer: number | undefined;
   private readonly retiringVoices = new Map<Voice, number>();
   private bars: readonly number[] = [];
   private barsKey = "";
@@ -406,14 +411,49 @@ export class OrganUnit extends Unit implements NoteReceiver {
     };
   }
 
-  /** Resize outside note scheduling; fade retiring voices before disconnecting. */
+  /** Prepare enabled couplers on a new voice without revisiting other voices. */
+  private createPreparedVoice(): Voice {
+    const voice = this.createVoice();
+    for (const [index, key] of [
+      [1, "coupler4"],
+      [2, "coupler16"],
+    ] as const) {
+      if (this.num(key) > 0.5) {
+        voice.registers[index] = this.buildRegister();
+        this.connectRegister(voice.registers[index], voice.envelope, true);
+      }
+    }
+    return voice;
+  }
+
+  private schedulePoolGrowth(): void {
+    if (this.buildTimer !== undefined || this.voices.length >= this.poolLimit) return;
+    this.buildTimer = window.setTimeout(() => {
+      this.buildTimer = undefined;
+      if (this.voices.length < this.poolLimit) this.voices.push(this.createPreparedVoice());
+      this.schedulePoolGrowth();
+    }, VOICE_BUILD_INTERVAL_MS);
+  }
+
+  /** Resize the cap immediately, building extra spare voices in separate tasks. */
   private resizePool(now: number): void {
     const raw = this.params.polyphony;
     const limit =
       typeof raw === "number" && Number.isFinite(raw)
         ? Math.max(1, Math.min(MAX_POOL, Math.round(raw)))
         : DEFAULT_POOL;
-    while (this.voices.length < limit) this.voices.push(this.createVoice());
+    this.poolLimit = limit;
+    if (!this.initialPoolBuilt) {
+      // Preserve the normal eight-voice startup pool. Larger limits warm up in
+      // the background, while notes can claim a new voice on demand.
+      while (this.voices.length < Math.min(limit, DEFAULT_POOL))
+        this.voices.push(this.createVoice());
+      this.initialPoolBuilt = true;
+    }
+    if (this.buildTimer !== undefined && this.voices.length >= limit) {
+      window.clearTimeout(this.buildTimer);
+      this.buildTimer = undefined;
+    }
     while (this.voices.length > limit) {
       const idle = this.voices.findIndex((voice) => voice.midi === null || voice.end <= now);
       const index = idle >= 0 ? idle : this.voices.length - 1;
@@ -432,6 +472,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
       );
       this.retiringVoices.set(voice, timer);
     }
+    this.schedulePoolGrowth();
   }
 
   private findVoice(midi: number, now: number): Voice {
@@ -441,6 +482,12 @@ export class OrganUnit extends Unit implements NoteReceiver {
     if (same) return same;
     const free = this.voices.find((voice) => voice.midi === null || voice.end <= now);
     if (free) return free;
+    // Never discard polyphony just because background warming has not finished.
+    if (this.voices.length < this.poolLimit) {
+      const voice = this.createPreparedVoice();
+      this.voices.push(voice);
+      return voice;
+    }
     // Steal the voice that will have finished soonest.
     return this.voices.reduce((oldest, voice) => (voice.end < oldest.end ? voice : oldest));
   }
@@ -613,6 +660,8 @@ export class OrganUnit extends Unit implements NoteReceiver {
   }
 
   override dispose(): void {
+    if (this.buildTimer !== undefined) window.clearTimeout(this.buildTimer);
+    this.buildTimer = undefined;
     try {
       this.lfo.stop();
     } catch {

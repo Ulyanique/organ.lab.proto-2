@@ -88,6 +88,8 @@ describe("OrganUnit — one rank, one pipe", () => {
       expect(removedEnvelope.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.06);
       expect(vi.getTimerCount()).toBe(1);
       organ.setParams({ ...defaultParams("organ"), polyphony: 3 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 2 * HARMONICS.length);
+      vi.advanceTimersByTime(16);
       expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * HARMONICS.length);
       organ.dispose();
       expect(vi.getTimerCount()).toBe(0);
@@ -123,11 +125,67 @@ describe("OrganUnit — one rank, one pipe", () => {
   });
 
   it("clamps invalid and excessive polyphony", () => {
-    const organ = make({ polyphony: -100 });
-    expect(fake.createOscillator).toHaveBeenCalledTimes(1 + HARMONICS.length);
-    organ.setParams({ ...defaultParams("organ"), polyphony: 100 });
-    expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 24 * HARMONICS.length);
-    organ.dispose();
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: -100 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + HARMONICS.length);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 100 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + HARMONICS.length);
+      vi.advanceTimersByTime(23 * 8);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 24 * HARMONICS.length);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("warms spare voices incrementally and cancels obsolete growth and disposal", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 2 });
+      organ.setParams({ ...defaultParams("organ"), polyphony: 24 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 2 * HARMONICS.length);
+      vi.advanceTimersByTime(8);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 3 * HARMONICS.length);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 3 });
+      vi.advanceTimersByTime(1000);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 3 * HARMONICS.length);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 24 });
+      organ.dispose();
+      vi.advanceTimersByTime(1000);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 3 * HARMONICS.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("creates a missing voice immediately for notes while warming, with enabled couplers", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 1, coupler4: 1, coupler16: 1 });
+      organ.setParams({ ...defaultParams("organ"), polyphony: 4, coupler4: 1, coupler16: 1 });
+      for (let i = 0; i < 4; i++) organ.noteOn(60 + i, 0, 4, 1);
+      expect(organ.sounding).toBe(4);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * 3 * HARMONICS.length);
+      vi.advanceTimersByTime(50);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * 3 * HARMONICS.length);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps initial large pools bounded and warms the remaining slots", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 24 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 8 * HARMONICS.length);
+      vi.advanceTimersByTime(16 * 8);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 24 * HARMONICS.length);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("starts each pipe once and reuses the same voice for a repeated note", () => {
