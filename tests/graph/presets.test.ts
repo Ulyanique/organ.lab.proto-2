@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PRESETS, buildDefaultGraph } from "../../src/graph/presets";
 import { checkConnection } from "../../src/graph/queries";
-import { SPECS } from "../../src/graph/spec";
+import { SPECS, nodeHeight } from "../../src/graph/spec";
 import { nodeTypeSchema } from "../../src/core/schema";
 
 describe("presets", () => {
@@ -34,6 +34,17 @@ describe("presets", () => {
         );
         expect(check.ok).toBe(true);
       }
+    },
+  );
+
+  it.each(PRESETS.map((preset) => [preset.name, preset.build] as const))(
+    "%s keeps the organ controls unobstructed",
+    (_name, build) => {
+      const organs = build()
+        .nodes.filter((node) => node.type === "organ")
+        .sort((a, b) => a.y - b.y);
+      expect(organs[1]!.y).toBeGreaterThanOrEqual(organs[0]!.y + nodeHeight(SPECS.organ));
+      expect(organs.every((node) => node.params.polyphony === 8)).toBe(true);
     },
   );
 

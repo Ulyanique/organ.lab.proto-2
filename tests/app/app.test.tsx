@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OrganLabApp } from "../../src/app/OrganLabApp";
+import { engine } from "../../src/audio/engine";
 import { CURRENT_STORAGE_KEY } from "../../src/graph/persistence";
 import { installFakeAudioContext } from "../fakes/audioContext";
 import { goldenJson } from "../fixtures/labs-patch-golden";
@@ -20,6 +21,12 @@ beforeEach(() => {
   );
 });
 
+async function addFromCanvas(name: string) {
+  const canvas = document.querySelector("[data-bg]") as HTMLElement;
+  fireEvent.contextMenu(canvas, { clientX: 200, clientY: 200 });
+  await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name }));
+}
+
 describe("OrganLabApp", () => {
   it("renders the shell with a preset loaded", () => {
     render(<OrganLabApp />);
@@ -29,11 +36,26 @@ describe("OrganLabApp", () => {
     expect(screen.getAllByText("Выход").length).toBeGreaterThan(0);
   });
 
-  it("adds a node from the palette", async () => {
+  it("does not mark a factory preset as active when restoring a saved custom patch", () => {
+    localStorage.setItem(
+      CURRENT_STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        graph: {
+          nodes: [{ id: "out", type: "output", x: 0, y: 0, params: { level: 0.5 } }],
+          edges: [],
+        },
+      }),
+    );
+    render(<OrganLabApp />);
+    expect(screen.getByRole("button", { name: "Крипта" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("adds a node from the canvas menu", async () => {
     render(<OrganLabApp />);
     const before = screen.getAllByText(/Узлов \d+/)[0].textContent;
     // The palette button is the one whose text is exactly the node title.
-    await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+    await addFromCanvas("Фильтр");
     const after = screen.getAllByText(/Узлов \d+/)[0].textContent;
     expect(after).not.toBe(before);
   });
@@ -51,6 +73,21 @@ describe("OrganLabApp", () => {
     await waitFor(() => expect(screen.getByText("■ Стоп")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: /Стоп/ }));
     await waitFor(() => expect(screen.getByText("▶ Запуск")).toBeInTheDocument());
+  });
+
+  it("reports audio startup errors instead of silently failing", async () => {
+    const toggle = vi.spyOn(engine, "toggle").mockRejectedValueOnce(new Error("audio blocked"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<OrganLabApp />);
+      await userEvent.click(screen.getByRole("button", { name: /Запуск/ }));
+      expect(screen.getByRole("status")).toHaveTextContent("Не удалось запустить звук");
+      expect(screen.getByRole("button", { name: /Запуск/ })).toBeInTheDocument();
+      expect(log).toHaveBeenCalled();
+    } finally {
+      toggle.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it("toggles with the space bar", async () => {
@@ -72,7 +109,7 @@ describe("OrganLabApp", () => {
     render(<OrganLabApp />);
     const count = () => Number(/Узлов (\d+)/.exec(screen.getByText(/Узлов \d+/).textContent)![1]);
     const initial = count();
-    await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+    await addFromCanvas("Фильтр");
     expect(count()).toBe(initial + 1);
     act(() => {
       fireEvent.keyDown(window, { key: "z", ctrlKey: true });
@@ -403,7 +440,9 @@ describe("OrganLabApp", () => {
       const canvas = document.querySelector("[data-bg]") as HTMLElement;
       fireEvent.contextMenu(canvas, { clientX: 99999, clientY: 99999 });
       const menu = screen.getByRole("menu");
-      expect(Number.parseInt(menu.style.left, 10)).toBeLessThanOrEqual(window.innerWidth);
+      expect(
+        Number.parseInt((menu.closest("[data-context-menu]") as HTMLElement).style.left, 10),
+      ).toBeLessThanOrEqual(window.innerWidth);
     });
   });
 
@@ -509,39 +548,18 @@ describe("OrganLabApp", () => {
       }));
     };
 
-    it("folds the node rail into a drawer on a phone", async () => {
+    it("does not show the node rail on a phone", () => {
       withWidth(390);
       render(<OrganLabApp />);
-      // No permanent catalogue column...
       expect(screen.queryByRole("complementary")).toBeNull();
-      // ...but a trigger, and the catalogue behind it.
-      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
-      expect(screen.getByRole("complementary", { name: "Каталог узлов" })).toBeInTheDocument();
-    });
-
-    it("closes the drawer after adding a node from it", async () => {
-      withWidth(390);
-      render(<OrganLabApp />);
-      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
-      const drawer = screen.getByRole("complementary", { name: "Каталог узлов" });
-      await userEvent.click(within(drawer).getByRole("button", { name: /^Фильтр/ }));
-      expect(screen.queryByRole("complementary", { name: "Каталог узлов" })).toBeNull();
-    });
-
-    it("keeps the permanent rail on a desktop", () => {
-      withWidth(1440);
-      render(<OrganLabApp />);
-      expect(screen.getByRole("complementary")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Каталог узлов" })).toBeNull();
     });
 
-    it("drops mouse-only hints on a touch device", async () => {
-      withWidth(390);
+    it("does not show the node rail on a desktop", () => {
+      withWidth(1440);
       render(<OrganLabApp />);
-      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
-      const drawer = screen.getByRole("complementary", { name: "Каталог узлов" });
-      expect(within(drawer).queryByText(/Колесо — масштаб/)).toBeNull();
-      expect(within(drawer).getByText(/Щипок — масштаб/)).toBeInTheDocument();
+      expect(screen.queryByRole("complementary")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Каталог узлов" })).toBeNull();
     });
   });
 
@@ -618,7 +636,7 @@ describe("OrganLabApp", () => {
       await userEvent.click(screen.getByRole("button", { name: "Закрыть библиотеку" }));
 
       const before = countNodes();
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await addFromCanvas("Фильтр");
       await waitFor(() => expect(countNodes()).toBe(before + 1));
 
       await openLibrary();
@@ -730,7 +748,7 @@ describe("OrganLabApp", () => {
     it("enables undo after an edit and names the step in the tooltip", async () => {
       render(<OrganLabApp />);
       const before = nodeEls().length;
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await addFromCanvas("Фильтр");
 
       const undo = await screen.findByRole("button", { name: "Отменить: Добавлен «Фильтр»" });
       expect(undo).toBeEnabled();
@@ -742,8 +760,8 @@ describe("OrganLabApp", () => {
     it("lists history steps, newest first, and runs undo from the panel", async () => {
       render(<OrganLabApp />);
       const before = nodeEls().length;
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
-      await userEvent.click(screen.getByRole("button", { name: /^Эхо/ }));
+      await addFromCanvas("Фильтр");
+      await addFromCanvas("Эхо");
 
       const panel = await openHistory();
       const items = Array.from(panel.querySelectorAll("li"));
@@ -798,7 +816,7 @@ describe("OrganLabApp", () => {
 
     it("offers the named step in the command palette", async () => {
       render(<OrganLabApp />);
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await addFromCanvas("Фильтр");
 
       act(() => {
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });

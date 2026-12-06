@@ -9,6 +9,8 @@ interface HeaderProps {
   running: boolean;
   onSelectPreset: (id: string) => void;
   onToggleTransport: () => void;
+  onTestAudio?: () => void;
+  onInspectAudio?: () => void;
   /** Patch interchange controls (export / link / import). */
   transfer?: ReactNode;
   /** Undo/redo affordances; rendered as a pair with the history popover. */
@@ -38,6 +40,8 @@ export function Header({
   running,
   onSelectPreset,
   onToggleTransport,
+  onTestAudio,
+  onInspectAudio,
   transfer,
   history,
   library,
@@ -90,6 +94,25 @@ export function Header({
           <span className="hidden text-[11px] tabular-nums tracking-[0.1em] text-[#80808a] md:inline">
             {formatClock(elapsed)}
           </span>
+        )}
+        {(onInspectAudio || onTestAudio) && (
+          <details className="relative">
+            <summary className="cursor-pointer list-none border border-[#2a2a31] px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em] hover:border-[#55555e]">
+              Звук
+            </summary>
+            <div className="absolute right-0 top-full z-50 mt-1 flex min-w-40 flex-col gap-1 border border-[#2a2a31] bg-[#101014] p-2">
+              {onInspectAudio && (
+                <Button variant="outline" onClick={onInspectAudio}>
+                  Диагностика
+                </Button>
+              )}
+              {onTestAudio && (
+                <Button variant="outline" onClick={onTestAudio}>
+                  {running ? "Тест движка" : "Тест звука"}
+                </Button>
+              )}
+            </div>
+          </details>
         )}
         <Button
           variant="solid"

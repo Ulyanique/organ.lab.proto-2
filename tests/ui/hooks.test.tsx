@@ -74,7 +74,15 @@ describe("usePatchHistory", () => {
 describe("useEngineStatus", () => {
   it("polls the engine and floors elapsed time", () => {
     vi.useFakeTimers();
-    const status: EngineStatus = { running: true, elapsed: 12.9, key: "D", chord: "Dm", voices: 1 };
+    const status: EngineStatus = {
+      running: true,
+      elapsed: 12.9,
+      key: "D",
+      chord: "Dm",
+      voices: 1,
+      schedulerDelayMs: null,
+      schedulerWarning: false,
+    };
     const source = { running: true, status: () => ({ ...status }) };
     const { result } = renderHook(() => useEngineStatus(source, 100));
     act(() => {
@@ -85,11 +93,47 @@ describe("useEngineStatus", () => {
     vi.useRealTimers();
   });
 
+  it("updates when the warning changes even if the maximum delay is unchanged", () => {
+    vi.useFakeTimers();
+    let warning = false;
+    const source = {
+      running: true,
+      status: (): EngineStatus => ({
+        running: true,
+        elapsed: 1,
+        key: "D",
+        chord: "Dm",
+        voices: 1,
+        schedulerDelayMs: 150,
+        schedulerWarning: warning,
+      }),
+    };
+    const { result } = renderHook(() => useEngineStatus(source, 100));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.schedulerWarning).toBe(false);
+    warning = true;
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.schedulerWarning).toBe(true);
+    vi.useRealTimers();
+  });
+
   it("keeps the previous object when nothing changed", () => {
     vi.useFakeTimers();
     const source = {
       running: false,
-      status: () => ({ running: false, elapsed: 0, key: "—", chord: "—", voices: 0 }),
+      status: () => ({
+        running: false,
+        elapsed: 0,
+        key: "—",
+        chord: "—",
+        voices: 0,
+        schedulerDelayMs: null,
+        schedulerWarning: false,
+      }),
     };
     const { result } = renderHook(() => useEngineStatus(source, 100));
     const first = result.current;

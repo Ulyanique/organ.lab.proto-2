@@ -3,6 +3,7 @@
  */
 import type { Params } from "./specTypes";
 import type { Edge, Graph } from "./types";
+import { defaultParams, nodeHeight, SPECS } from "./spec";
 
 export interface PresetDef {
   readonly id: string;
@@ -42,7 +43,7 @@ function patch(c: Cfg): Graph {
     ["cho", "chorale", 448, 216, c.chorale],
     ["mel", "melody", 448, 402, c.melody],
     ["orgL", "organ", 670, 30, c.organLow],
-    ["orgH", "organ", 670, 418, c.organHigh],
+    ["orgH", "organ", 670, 30 + nodeHeight(SPECS.organ) + 28, c.organHigh],
     ["flt", "filter", 928, 60, c.filter],
     ["dly", "delay", 1134, 120, c.delay],
     ["rev", "reverb", 1340, 180, c.reverb],
@@ -53,7 +54,7 @@ function patch(c: Cfg): Graph {
     type: type as Graph["nodes"][number]["type"],
     x,
     y,
-    params: { ...params },
+    params: type === "organ" ? { ...defaultParams("organ"), ...params } : { ...params },
   }));
   const edges: Edge[] = [
     buildEdge("clock", 0, "harm", 0),

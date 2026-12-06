@@ -6,6 +6,7 @@ import {
   cablePath,
   fitView,
   graphBounds,
+  placeContextNode,
   screenToWorld,
   snap,
   snapPoint,
@@ -95,5 +96,39 @@ describe("snapping", () => {
   it("snaps both axes of a point", () => {
     expect(snapPoint({ x: 5, y: 19 })).toEqual({ x: 8, y: 16 });
     expect(snapPoint({ x: 1, y: 1 }, 2)).toEqual({ x: 2, y: 2 });
+  });
+});
+
+describe("context-menu placement", () => {
+  it("preserves the clicked world point at arbitrary pan and zoom, snapping to the grid", () => {
+    const view = { x: 120, y: -30, z: 1.5 };
+    const anchor = screenToWorld(view, { x: 400, y: 300 });
+    const result = placeContextNode(
+      view,
+      anchor,
+      { width: 1000, height: 800 },
+      { width: 200, height: 100 },
+    );
+    expect(result).toEqual(snapPoint(anchor));
+    const screen = worldToScreen(view, result);
+    expect(Math.abs(screen.x - 400)).toBeLessThanOrEqual(6);
+    expect(Math.abs(screen.y - 300)).toBeLessThanOrEqual(6);
+  });
+
+  it("shifts nodes at the bottom right into view and handles small surfaces", () => {
+    const view = { x: -20, y: 30, z: 1 };
+    const anchor = screenToWorld(view, { x: 790, y: 590 });
+    const result = placeContextNode(
+      view,
+      anchor,
+      { width: 800, height: 600 },
+      { width: 200, height: 100 },
+    );
+    const screen = worldToScreen(view, result);
+    expect(screen.x + 200).toBeLessThanOrEqual(800);
+    expect(screen.y + 100).toBeLessThanOrEqual(600);
+    expect(
+      placeContextNode(view, anchor, { width: 0, height: 0 }, { width: 200, height: 100 }),
+    ).toEqual(snapPoint(anchor));
   });
 });

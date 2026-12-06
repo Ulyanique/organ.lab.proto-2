@@ -183,7 +183,7 @@ function NodeViewImpl({
               <Slider
                 key={param.key}
                 spec={param}
-                value={value as number}
+                value={typeof value === "number" ? value : param.def}
                 onChange={(next) => onParamsChange(node.id, { [param.key]: next })}
               />
             );
@@ -210,7 +210,16 @@ function NodeViewImpl({
             />
           );
         })}
-        {spec.extra === "spectrum" && <Spectrum height={SPECTRUM_H} />}
+        {spec.extra && (
+          <Spectrum
+            nodeId={node.id}
+            mode={spec.extra}
+            height={SPECTRUM_H}
+            connected={connectedIn[0] === "1"}
+            speed={typeof node.params.speed === "number" ? node.params.speed : 30}
+            onSpeedChange={(speed) => onParamsChange(node.id, { speed })}
+          />
+        )}
       </div>
     </div>
   );

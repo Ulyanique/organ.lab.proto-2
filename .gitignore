@@ -33,3 +33,6 @@ pnpm-debug.log*
 # caches
 .eslintcache
 *.tsbuildinfo
+
+# browser test cache
+.cache/

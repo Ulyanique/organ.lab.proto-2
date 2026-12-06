@@ -12,8 +12,8 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
   long-press on a touch screen. Menus are data-driven, keyboard-navigable and share one action
   dispatcher with the command palette.
 
-- **Adapts to the device.** Wide screens keep the node rail; compact ones fold it into a
-  drawer. Coarse pointers get 44 px hit targets without fatter chrome, the canvas supports
+- **Adapts to the device.** Nodes are added from the canvas context menu (right-click or
+  long-press). Coarse pointers get 44 px hit targets without fatter chrome, the canvas supports
   pinch-zoom, and hints switch from "wheel" to "pinch" automatically.
 
 - **Developer ergonomics.** `npm run where <node|parameter>` resolves a name to the exact
@@ -53,6 +53,16 @@ npm run dev        # http://localhost:5173
 | `npm run verify`            | typecheck + lint + format + coverage — the PR gate    |
 
 ---
+
+### Browser audio check (Linux x64)
+
+Run `npm run test:browser-audio` for a headless Chromium Web Audio smoke/soak
+test of the factory patches, coupler changes and stop/restart. The default run
+samples each preset for 20 seconds; use `AUDIO_SOAK_SECONDS=60 npm run
+test:browser-audio` for one minute per preset. The test starts its own local
+Vite server and extracts the bundled Chromium into the ignored `.cache` folder.
+It checks signal and audio-clock progress, not physical output or audible clicks;
+manual listening remains necessary.
 
 ## Using the instrument
 
@@ -197,3 +207,57 @@ up. Current measurement is ~96% lines.
 ## License
 
 [MIT](./LICENSE) © Ulyanique
+
+### Polyphony and audio stability
+
+Each Organ node has a **Голоса органа** control from 1 to 24 (default 8), saved
+with the patch. Increasing it creates spare voices incrementally in small tasks;
+if a note arrives before warming finishes, a voice is created immediately so the
+requested polyphony is available. Enabled couplers increase the cost further. Reduce it if playback clicks or drops out. Changes can affect
+sounding notes, especially when lowering the limit. The status bar shows the
+maximum scheduling-message delay over the last five seconds; it is **not CPU or
+audio-thread utilisation** and does not detect every audio dropout. Background
+tab throttling can also affect it. A warning appears after at least three
+separate late-delivery episodes of 100 ms or more in a five-second window, with
+bursts less than 500 ms apart grouped as one episode. It clears when those
+samples age out or playback stops. This heuristic does not directly measure
+CPU, audio-thread underruns, or a stalled worker timer, and short spikes may not
+be audible. Listen while adjusting, and increase gradually.
+
+### Visual monitoring
+
+The status bar reports the approximate number of currently scheduled sounding or
+releasing organ voices across all organs (not audio-node count). The output node
+shows its own spectrum. Add **Спектр**, **Осциллограф**, or **Спектрограмма** from
+the canvas context menu and connect an audio signal to the input; their output
+passes audio through unchanged, and a disconnected output can be used as a tap.
+Use the expand button for a large view and Escape to close it. Multiple active
+visualizers consume additional rendering and audio resources. When a voice is
+stolen, its old sound fades briefly before the new pitch, potentially delaying
+that note by up to 25 ms when there is no scheduling lead time.
+
+Idle organ voices are detached from the render graph after their release tails,
+while their preallocated pipes remain available for reuse. The polyphony setting
+is a maximum, not a target number of sounding voices. High settings, many active
+notes, or enabled couplers can still overload some audio devices; scheduler delay
+is not a measurement of audio-thread load.
+
+Spectrum views label frequency on a logarithmic scale; the oscilloscope shows
+its sampled window in milliseconds. The spectrogram labels frequency and the
+approximate age of its history. Its speed slider is saved with the patch and is
+also available in the expanded view. Changing speed clears the old history;
+background-tab throttling or frame stalls can make the displayed time approximate.
+An unconnected visualizer explicitly asks for an audio input; a connected input
+can still be silent. When expanded, the inline display is paused to avoid drawing
+it twice. Spectrogram pause freezes only the display, not playback; clear removes
+the history without changing the pause state. History is carried between inline
+and expanded views (older columns may be clipped in the smaller view). Pause and
+history are temporary UI state and are not saved with the patch.
+
+In the canvas context menu, type a node name, category, or Latin type identifier
+in **Поиск узлов**. Use the arrow keys and Enter to add a result, or Escape to
+close the menu. Other canvas actions remain available while searching. On touch
+screens the search field does not open the keyboard until tapped. Nodes added
+from this menu appear near the point where it was opened, snapped to the grid
+and shifted inward at the viewport edges. The command palette still adds nodes
+near the viewport center.

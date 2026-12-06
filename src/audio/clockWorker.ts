@@ -11,11 +11,22 @@ export interface Ticker {
 }
 
 const WORKER_SOURCE = (periodMs: number) =>
-  `let id=0;onmessage=e=>{clearInterval(id);if(e.data==='start'){id=setInterval(()=>postMessage(0),${periodMs})}}`;
+  `let id=0;onmessage=e=>{clearInterval(id);if(e.data==='start'){id=setInterval(()=>postMessage(Date.now()),${periodMs})}}`;
 
-export function createTicker(periodMs: number, onTick: () => void): Ticker {
+export function createTicker(periodMs: number, onTick: (delayMs: number) => void): Ticker {
   let worker: Worker | null = null;
   let interval: number | undefined;
+  let lastFallbackTick = 0;
+
+  const startFallback = () => {
+    lastFallbackTick = Date.now();
+    interval = window.setInterval(() => {
+      const now = Date.now();
+      const delay = Math.max(0, now - lastFallbackTick - periodMs);
+      lastFallbackTick = now;
+      onTick(delay);
+    }, periodMs);
+  };
 
   const stopFallback = () => {
     if (interval !== undefined) {
@@ -26,7 +37,6 @@ export function createTicker(periodMs: number, onTick: () => void): Ticker {
 
   const stopWorker = () => {
     if (worker) {
-      worker.postMessage("stop");
       worker.terminate();
       worker = null;
     }
@@ -35,14 +45,27 @@ export function createTicker(periodMs: number, onTick: () => void): Ticker {
   return {
     start() {
       if (worker || interval !== undefined) return;
+      let url: string | undefined;
       try {
         const blob = new Blob([WORKER_SOURCE(periodMs)], { type: "text/javascript" });
-        const instance = new Worker(URL.createObjectURL(blob));
-        instance.onmessage = onTick;
-        instance.postMessage("start");
+        url = URL.createObjectURL(blob);
+        const instance = new Worker(url);
         worker = instance;
+        instance.onmessage = (event: MessageEvent<unknown>) => {
+          if (typeof event.data === "number") onTick(Math.max(0, Date.now() - event.data));
+        };
+        instance.onerror = (event) => {
+          event.preventDefault();
+          if (worker !== instance) return;
+          stopWorker();
+          startFallback();
+        };
+        instance.postMessage("start");
       } catch {
-        interval = window.setInterval(onTick, periodMs);
+        stopWorker();
+        startFallback();
+      } finally {
+        if (url) URL.revokeObjectURL(url);
       }
     },
     stop() {

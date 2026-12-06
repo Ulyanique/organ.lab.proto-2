@@ -40,7 +40,7 @@ export interface PatchCanvasProps {
   /** Recentre the camera on a world-space point. */
   onNavigate: (center: { x: number; y: number }) => void;
   /** Runs an action id chosen in the context menu (shared with the palette). */
-  onCommand?: (id: string) => void;
+  onCommand?: (id: string, world?: { x: number; y: number }) => void;
   /** Availability flags for menu items. */
   menuFlags?: {
     hasClipboard: boolean;
@@ -302,6 +302,7 @@ export function PatchCanvas({
       setMenu({
         x: clientX,
         y: clientY,
+        world: pointerToWorld(clientX, clientY),
         target: port
           ? { kind: "port", id: port.dataset.index ?? "0", name: "" }
           : nodeId
@@ -311,7 +312,7 @@ export function PatchCanvas({
               : null,
       });
     },
-    [onSelect, selection],
+    [onSelect, selection, pointerToWorld],
   );
 
   const openMenu = useCallback(
@@ -524,7 +525,7 @@ export function PatchCanvas({
       </div>
 
       <div
-        className="absolute left-3 top-3"
+        className="absolute bottom-3 right-3"
         onPointerDown={(event) => event.stopPropagation()}
         onWheel={(event) => event.stopPropagation()}
       >
@@ -533,15 +534,18 @@ export function PatchCanvas({
 
       {menu && onCommand && (
         <ContextMenu
+          key={`${menu.x}:${menu.y}:${menu.target?.kind ?? "canvas"}:${menu.target && "id" in menu.target ? menu.target.id : ""}`}
           request={menu}
           items={menuItems}
           pointer={pointer}
-          onAction={onCommand}
+          onAction={(id) =>
+            onCommand(id, !menu.target && id.startsWith("node-add:") ? menu.world : undefined)
+          }
           onClose={() => setMenu(null)}
         />
       )}
 
-      <div className="absolute bottom-3 right-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
+      <div className="absolute bottom-3 left-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
         <button
           type="button"
           aria-label="Уменьшить"

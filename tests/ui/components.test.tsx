@@ -7,6 +7,7 @@ import { Drawbars } from "../../src/ui/components/controls/Drawbars";
 import { Header } from "../../src/ui/components/Header";
 import { StatusBar } from "../../src/ui/components/StatusBar";
 import { NodePalette } from "../../src/ui/components/NodePalette";
+import { Spectrum } from "../../src/ui/components/Spectrum";
 import type { ChoiceSpec, SliderSpec } from "../../src/graph/specTypes";
 import { SPECS } from "../../src/graph/spec";
 import { capturePointer, hasPointerCapture } from "../../src/ui/lib/pointer";
@@ -152,6 +153,35 @@ describe("StatusBar", () => {
     expect(screen.getByText("сохранено")).toBeInTheDocument();
   });
 
+  it("shows scheduler delay without claiming it is CPU utilisation", () => {
+    render(
+      <StatusBar
+        running
+        keyName="D"
+        chord="Dm"
+        nodeCount={1}
+        edgeCount={0}
+        saved
+        schedulerDelayMs={140}
+        voices={3}
+      />,
+    );
+    expect(screen.getByText("Голосов: 3")).toBeInTheDocument();
+    const meter = screen.getByText("Планировщик: 140 мс");
+    expect(meter).toHaveAttribute("title", expect.stringContaining("не загрузка CPU"));
+    expect(meter.className).toContain("text-amber");
+  });
+
+  it("announces repeated scheduler delays only while running", () => {
+    const props = { keyName: "D", chord: "Dm", nodeCount: 1, edgeCount: 0, saved: true };
+    const { rerender } = render(<StatusBar {...props} running schedulerWarning />);
+    const warning = screen.getByText("Повторяются задержки планировщика");
+    expect(warning).toHaveAttribute("aria-live", "polite");
+    expect(warning).toHaveAttribute("title", expect.stringContaining("не загрузка CPU"));
+    rerender(<StatusBar {...props} running={false} schedulerWarning />);
+    expect(screen.queryByText("Повторяются задержки планировщика")).not.toBeInTheDocument();
+  });
+
   it("shows the saving indicator when unsaved", () => {
     render(
       <StatusBar running={false} keyName="—" chord="—" nodeCount={0} edgeCount={0} saved={false} />,
@@ -194,5 +224,62 @@ describe("pointer helpers", () => {
       throw new Error("unsupported");
     };
     expect(() => capturePointer(element, 1)).not.toThrow();
+  });
+});
+
+describe("visual monitoring", () => {
+  it("keeps pause state when opening and closing the large view", async () => {
+    const user = userEvent.setup();
+    render(
+      <Spectrum
+        nodeId="s"
+        mode="spectrogram"
+        height={52}
+        connected
+        speed={30}
+        onSpeedChange={() => {}}
+      />,
+    );
+    const pause = screen.getByRole("button", { name: "Пауза спектрограммы" });
+    expect(pause).toHaveAttribute("aria-pressed", "false");
+    await user.click(pause);
+    expect(pause).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Развернуть: Спектрограмма" }));
+    const expandedPause = screen.getByRole("button", { name: "Пауза спектрограммы" });
+    expect(expandedPause).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Очистить спектрограмму" }));
+    expect(expandedPause).toHaveAttribute("aria-pressed", "true");
+    await user.click(expandedPause);
+    expect(expandedPause).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.getByRole("button", { name: "Пауза спектрограммы" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("shows an explicit disconnected hint and expanded spectrogram speed control", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(
+      <Spectrum
+        nodeId="spec"
+        mode="spectrogram"
+        height={52}
+        connected={false}
+        speed={30}
+        onSpeedChange={change}
+      />,
+    );
+    expect(screen.getByText("Подключите звук ко входу")).toBeInTheDocument();
+    expect(screen.getByText("9 кГц")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Развернуть: Спектрограмма" }));
+    const slider = screen.getByRole("slider", { name: "Скорость спектрограммы" });
+    expect(slider).toHaveAttribute("aria-valuenow", "30");
+    slider.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(change).toHaveBeenCalledWith(35);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

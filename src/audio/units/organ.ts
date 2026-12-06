@@ -81,13 +81,17 @@ interface Pipe {
 interface Voice {
   /** The note this voice holds; `null` means the pool slot is free. */
   midi: number | null;
-  /** End time the caller asked for; only used to recycle deterministically. */
+  /** Scheduled start and end, including the release tail. */
+  start: number;
   end: number;
+  /** Disconnect after the release is effectively silent. */
+  parkAt: number;
+  connected: boolean;
   /**
    * Pipe registers. `registers[0]` is always the main set at the written pitch.
    * `registers[1]` is the 4′ coupler (+12 semitones), `registers[2]` the 16′ coupler (−12).
-   * Inactive registers are muted (gain → 0) but keep their oscillators running,
-   * so switching a coupler on/off is pure gain automation — nothing allocated.
+   * Coupler ranks are created on first enable; subsequently they are muted when
+   * disabled and reused when re-enabled.
    */
   readonly registers: Pipe[][];
   readonly envelope: GainNode;
@@ -111,26 +115,16 @@ export interface OrganDeps {
 /** Shortest audible pipe start, so a messy schedule can never stall the pool. */
 const MIN_RELEASE = 0.05;
 
-/**
- * Fixed polyphony.
- *
- * A full organ chord across three manuals plus pedal is ~20 pipes; 24 voices
- * covers it with headroom for long releases. Fixed rather than unbounded: a
- * runaway generator must not be able to allocate without limit, and stealing the
- * oldest voice is musically better than silence (an organ's wind supply does the
- * same).
- */
+/** Limit per-organ polyphony to keep the audio render thread responsive. */
+const DEFAULT_POOL = 8;
 const MAX_POOL = 24;
+const VOICE_FADE_SECONDS = 0.06;
+/** Yield between spare-voice allocations so graph updates do not monopolize the UI. */
+const VOICE_BUILD_INTERVAL_MS = 8;
 
 /**
- * Pipe organ with a fixed, reusable pipe pool.
- *
- * The previous implementation created an oscillator per note and disposed of it
- * after the note, which on a dense patch means dozens of allocations per second —
- * the classic source of clicks and GC pauses during playback. Here every rank is
- * an oscillator that starts once, when the voice is created, and then lives as
- * long as the node: a note is only gain automation. Nothing is allocated on the
- * audio path.
+ * A small preallocated voice pool avoids graph construction during note
+ * scheduling. Coupler ranks are created only if the user enables them.
  */
 export class OrganUnit extends Unit implements NoteReceiver {
   private readonly ctx: AudioContext;
@@ -155,10 +149,13 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private readonly makeup: GainNode;
   private readonly waves: PeriodicWave[];
   private voices: Voice[] = [];
+  private poolLimit = DEFAULT_POOL;
+  private initialPoolBuilt = false;
+  private buildTimer: number | undefined;
+  private readonly retiringVoices = new Map<Voice, number>();
   private bars: readonly number[] = [];
   private barsKey = "";
   private temperamentKey = "";
-  private activeVoices = 0;
   private readonly rng: Rng;
 
   constructor(host: UnitHost, id: string, params: Params, deps: OrganDeps = {}) {
@@ -204,12 +201,12 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.lfo.start();
 
     this.output = this.levelNode;
-    this.warmPool();
     this.onParams();
   }
 
   protected override onParams(): void {
     const now = this.ctx.currentTime;
+    this.resizePool(now);
     this.levelNode.gain.setTargetAtTime(this.num("level"), now, 0.05);
     this.tone.frequency.setTargetAtTime(this.num("tone"), now, 0.05);
     // Swell: a shared expression level. `velocity` no longer touches a pipe's
@@ -269,6 +266,15 @@ export class OrganUnit extends Unit implements NoteReceiver {
     const coupler4On = this.num("coupler4") > 0.5;
     const coupler16On = this.num("coupler16") > 0.5;
     for (const voice of this.voices) {
+      for (const [index, enabled] of [
+        [1, coupler4On],
+        [2, coupler16On],
+      ] as const) {
+        if (enabled && voice.registers[index].length === 0) {
+          voice.registers[index] = this.buildRegister();
+          this.connectRegister(voice.registers[index], voice.envelope, true);
+        }
+      }
       if (voice.midi === null) continue;
       // Register 1 = 4′ kopula (+12 semitones), register 2 = 16′ kopula (−12).
       this.setRegisterGain(voice.registers[1], voice.midi, coupler4On ? 12 : null, now);
@@ -291,6 +297,11 @@ export class OrganUnit extends Unit implements NoteReceiver {
       pipe.level = level;
       pipe.gain.gain.setTargetAtTime(drawbarGain(level) * 0.13, now, 0.03);
       if (active) {
+        pipe.osc.frequency.setTargetAtTime(
+          this.pipeFrequency(midi, pipe.harmonic, transpose),
+          now,
+          0.02,
+        );
         pipe.osc.detune.setTargetAtTime(pipeDetune(rank, ensemble), now, 0.05);
       }
     });
@@ -366,9 +377,8 @@ export class OrganUnit extends Unit implements NoteReceiver {
     envelope.gain.value = 0;
     const panner = ctx.createStereoPanner();
     envelope.connect(panner);
-    panner.connect(this.bus);
 
-    const registers: Pipe[][] = [this.buildRegister(), this.buildRegister(), this.buildRegister()];
+    const registers: Pipe[][] = [this.buildRegister(), [], []];
     this.connectRegister(registers[0], envelope, false); // main: sounds
     this.connectRegister(registers[1], envelope, true); // 4′ coupler: muted until kopula on
     this.connectRegister(registers[2], envelope, true); // 16′ coupler: muted until kopula on
@@ -386,20 +396,83 @@ export class OrganUnit extends Unit implements NoteReceiver {
     chiffGain.connect(panner);
     chiffSource.start();
 
-    return { midi: null, end: 0, registers, envelope, panner, chiffSource, chiffBand, chiffGain };
+    return {
+      midi: null,
+      start: 0,
+      end: 0,
+      parkAt: 0,
+      connected: false,
+      registers,
+      envelope,
+      panner,
+      chiffSource,
+      chiffBand,
+      chiffGain,
+    };
   }
 
-  /**
-   * Build the pool up front.
-   *
-   * Voices are created on a parameter change, never in `noteOn`: allocating an
-   * oscillator inside the scheduling callback is exactly the work this design
-   * exists to remove. A parameter change always happens before a node plays
-   * (params are applied when the unit is constructed and on every edit), so the
-   * pool is warm by the time notes arrive.
-   */
-  private warmPool(): void {
-    while (this.voices.length < MAX_POOL) this.voices.push(this.createVoice());
+  /** Prepare enabled couplers on a new voice without revisiting other voices. */
+  private createPreparedVoice(): Voice {
+    const voice = this.createVoice();
+    for (const [index, key] of [
+      [1, "coupler4"],
+      [2, "coupler16"],
+    ] as const) {
+      if (this.num(key) > 0.5) {
+        voice.registers[index] = this.buildRegister();
+        this.connectRegister(voice.registers[index], voice.envelope, true);
+      }
+    }
+    return voice;
+  }
+
+  private schedulePoolGrowth(): void {
+    if (this.buildTimer !== undefined || this.voices.length >= this.poolLimit) return;
+    this.buildTimer = window.setTimeout(() => {
+      this.buildTimer = undefined;
+      if (this.voices.length < this.poolLimit) this.voices.push(this.createPreparedVoice());
+      this.schedulePoolGrowth();
+    }, VOICE_BUILD_INTERVAL_MS);
+  }
+
+  /** Resize the cap immediately, building extra spare voices in separate tasks. */
+  private resizePool(now: number): void {
+    const raw = this.params.polyphony;
+    const limit =
+      typeof raw === "number" && Number.isFinite(raw)
+        ? Math.max(1, Math.min(MAX_POOL, Math.round(raw)))
+        : DEFAULT_POOL;
+    this.poolLimit = limit;
+    if (!this.initialPoolBuilt) {
+      // Preserve the normal eight-voice startup pool. Larger limits warm up in
+      // the background, while notes can claim a new voice on demand.
+      while (this.voices.length < Math.min(limit, DEFAULT_POOL))
+        this.voices.push(this.createVoice());
+      this.initialPoolBuilt = true;
+    }
+    if (this.buildTimer !== undefined && this.voices.length >= limit) {
+      window.clearTimeout(this.buildTimer);
+      this.buildTimer = undefined;
+    }
+    while (this.voices.length > limit) {
+      const idle = this.voices.findIndex((voice) => voice.midi === null || voice.end <= now);
+      const index = idle >= 0 ? idle : this.voices.length - 1;
+      const [voice] = this.voices.splice(index, 1);
+      for (const param of [voice.envelope.gain, voice.chiffGain.gain]) {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+        param.linearRampToValueAtTime(0, now + VOICE_FADE_SECONDS);
+      }
+      const timer = window.setTimeout(
+        () => {
+          this.retiringVoices.delete(voice);
+          this.disposeVoice(voice);
+        },
+        VOICE_FADE_SECONDS * 1000 + 30,
+      );
+      this.retiringVoices.set(voice, timer);
+    }
+    this.schedulePoolGrowth();
   }
 
   private findVoice(midi: number, now: number): Voice {
@@ -409,12 +482,11 @@ export class OrganUnit extends Unit implements NoteReceiver {
     if (same) return same;
     const free = this.voices.find((voice) => voice.midi === null || voice.end <= now);
     if (free) return free;
-    // Uncapped growth is not possible: `warmPool` fills to MAX_POOL first and
-    // `findVoice` only reaches here when every voice is busy.
-    if (this.voices.length < MAX_POOL) {
-      const created = this.createVoice();
-      this.voices.push(created);
-      return created;
+    // Never discard polyphony just because background warming has not finished.
+    if (this.voices.length < this.poolLimit) {
+      const voice = this.createPreparedVoice();
+      this.voices.push(voice);
+      return voice;
     }
     // Steal the voice that will have finished soonest.
     return this.voices.reduce((oldest, voice) => (voice.end < oldest.end ? voice : oldest));
@@ -423,30 +495,42 @@ export class OrganUnit extends Unit implements NoteReceiver {
   noteOn(midi: number, time: number, duration: number, velocity: number): void {
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const start = Math.max(time, now);
+    const requestedStart = Math.max(time, now);
+    const voice = this.findVoice(midi, now);
+    const busy = voice.midi !== null && voice.end > requestedStart;
+    const fadeSeconds = 0.025;
+    const fadeStart = Math.max(now, requestedStart - fadeSeconds);
+    const start = busy ? Math.max(requestedStart, fadeStart + fadeSeconds) : requestedStart;
     const attack = this.num("attack") * this.rng.range(0.85, 1.15);
     const release = Math.max(MIN_RELEASE, this.num("release"));
     const end = start + Math.max(0.1, duration);
-    // A pipe speaks at one loudness: its wind supply sets it, not how hard a key
-    // was struck. Velocity therefore shapes the *chiff* (a firmer attack opens the
-    // pallet faster) but not the sustained level.
     const peak = 0.62 * (0.55 + 0.45 * velocity);
 
-    const voice = this.findVoice(midi, now);
-    if (voice.midi === midi) {
-      this.activeVoices = Math.max(0, this.activeVoices - 1);
-    } else if (voice.midi !== null) {
-      // Stealing a voice: cut it before retuning, or the pitch bend is audible.
-      voice.envelope.gain.cancelScheduledValues(now);
-      voice.envelope.gain.setTargetAtTime(0, now, 0.01);
-      voice.chiffGain.gain.cancelScheduledValues(now);
-      voice.chiffGain.gain.setTargetAtTime(0, now, 0.01);
+    if (busy) {
+      // Hold the current automation and fade BEFORE retuning. With one voice,
+      // consecutive notes otherwise cut the waveform at a non-zero crossing.
+      for (const gain of [voice.envelope.gain, voice.chiffGain.gain]) {
+        if (typeof gain.cancelAndHoldAtTime === "function") gain.cancelAndHoldAtTime(fadeStart);
+        else {
+          const value = gain.value;
+          gain.cancelScheduledValues(fadeStart);
+          gain.setValueAtTime(value, fadeStart);
+        }
+        // Finish just before the new attack so its automation cannot cancel the fade.
+        gain.linearRampToValueAtTime(0, start - 0.001);
+      }
     }
-    this.activeVoices += 1;
+    if (!voice.connected) {
+      voice.panner.connect(this.bus);
+      voice.connected = true;
+    }
     voice.midi = midi;
+    voice.start = start;
     voice.end = end + release;
-
-    voice.panner.pan.value = this.rng.range(-0.4, 0.4);
+    // Release uses a release/4 time constant. Wait eight time constants and
+    // allow chiff to finish before detaching, so parking cannot cut a tail.
+    voice.parkAt = Math.max(end + release * 2, start + 0.25);
+    voice.panner.pan.setValueAtTime(this.rng.range(-0.4, 0.4), start);
     const ensemble = this.num("ensemble");
     const coupler4On = this.num("coupler4") > 0.5;
     const coupler16On = this.num("coupler16") > 0.5;
@@ -554,49 +638,74 @@ export class OrganUnit extends Unit implements NoteReceiver {
     );
   }
 
-  override customLevel(): number {
-    return Math.min(1, this.activeVoices / 4);
+  /** Detach silent slots from the render graph; their prebuilt pipes are reused. */
+  parkIdleVoices(now: number): void {
+    for (const voice of this.voices) {
+      if (voice.connected && now >= voice.parkAt) {
+        voice.panner.disconnect(this.bus);
+        voice.connected = false;
+      }
+    }
+  }
+
+  /** Approximate voices whose scheduled attack or release is currently audible. */
+  activeVoiceCount(now = this.ctx.currentTime): number {
+    return this.voices.filter(
+      (voice) => voice.midi !== null && voice.start <= now && now < voice.end,
+    ).length;
+  }
+
+  override customLevel(now = this.ctx.currentTime): number {
+    return Math.min(1, this.activeVoiceCount(now) / 4);
   }
 
   override dispose(): void {
+    if (this.buildTimer !== undefined) window.clearTimeout(this.buildTimer);
+    this.buildTimer = undefined;
     try {
       this.lfo.stop();
     } catch {
       /* already stopped */
     }
-    for (const voice of this.voices) {
-      for (const register of voice.registers) {
-        for (const pipe of register) {
-          try {
-            this.vibratoDepth.disconnect(pipe.osc.detune);
-          } catch {
-            /* already disconnected */
-          }
-          try {
-            pipe.osc.stop();
-          } catch {
-            /* already stopped */
-          }
-          pipe.osc.disconnect();
-          pipe.gain.disconnect();
-        }
-      }
-      try {
-        voice.chiffSource.stop();
-      } catch {
-        /* already stopped */
-      }
-      voice.chiffSource.disconnect();
-      voice.chiffBand.disconnect();
-      voice.chiffGain.disconnect();
-      voice.envelope.disconnect();
-      voice.panner.disconnect();
+    for (const voice of this.voices) this.disposeVoice(voice);
+    for (const [voice, timer] of this.retiringVoices) {
+      window.clearTimeout(timer);
+      this.disposeVoice(voice);
     }
+    this.retiringVoices.clear();
     this.voices = [];
     this.swell.disconnect();
     this.wind.disconnect();
     this.makeup.disconnect();
     this.bus.disconnect();
     this.levelNode.disconnect();
+  }
+  private disposeVoice(voice: Voice): void {
+    for (const register of voice.registers) {
+      for (const pipe of register) {
+        try {
+          this.vibratoDepth.disconnect(pipe.osc.detune);
+        } catch {
+          /* already disconnected */
+        }
+        try {
+          pipe.osc.stop();
+        } catch {
+          /* already stopped */
+        }
+        pipe.osc.disconnect();
+        pipe.gain.disconnect();
+      }
+    }
+    try {
+      voice.chiffSource.stop();
+    } catch {
+      /* already stopped */
+    }
+    voice.chiffSource.disconnect();
+    voice.chiffBand.disconnect();
+    voice.chiffGain.disconnect();
+    voice.envelope.disconnect();
+    voice.panner.disconnect();
   }
 }
