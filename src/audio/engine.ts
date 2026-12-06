@@ -1,325 +1,258 @@
-import { SPECS, NOTE_NAMES, type NodeType } from "../graph/spec";
-import type { Edge, Graph, NodeData } from "../graph/types";
-import { Unit } from "./unit";
-import {
-  ChoraleUnit,
-  ClockUnit,
-  Generator,
-  HarmonyUnit,
-  KeyUnit,
-  MelodyUnit,
-  PedalUnit,
-} from "./generators";
-import { DelayUnit, FilterUnit, OrganUnit, OutputUnit, ReverbUnit } from "./units";
-import { Transport, defaultCtx, type CtxProvider, type NoteSink, type Win } from "./music";
+/**
+ * The audio engine facade.
+ *
+ * Responsibilities, in order of priority:
+ *  - own the AudioContext lifecycle (start/stop with click-free fades);
+ *  - keep the live unit graph in sync with the declarative patch;
+ *  - look ahead on a worker-driven clock and let generators schedule notes;
+ *  - expose cheap telemetry (per-node activity, analyser, status).
+ *
+ * Everything heavier than that lives in `reconcile.ts`, `generators/` and
+ * `units/`, so this class stays a coordinator rather than a god object.
+ */
+import { NOTE_NAMES, Transport, defaultCtx, type MusicCtx, type Win } from "../core/music";
+import type { Graph, NodeData } from "../graph/types";
 
-const AHEAD = 0.9;
+import { createTicker, type Ticker } from "./clockWorker";
+import { reconcile, isContextSource, type Reconciliation } from "./reconcile";
+import { GENERATOR_FACTORY } from "./generators";
+import { HarmonyUnit } from "./generators/harmony";
+import { KeyUnit } from "./generators/key";
+import { SOUND_FACTORY } from "./units";
+import { OutputUnit } from "./units/output";
+import type { Unit } from "./unit";
+import { type UnitHost } from "./unit";
+import type { EngineStatus } from "./types";
+
+const LOOKAHEAD_SECONDS = 0.9;
 const TICK_MS = 100;
+const START_FADE_SECONDS = 2;
+const STOP_FADE_TAU = 0.35;
+const SUSPEND_DELAY_MS = 2200;
+const PULSE_HISTORY_SECONDS = 4;
+const MAX_PULSES = 48;
+const MAX_LEVEL_DEPTH = 12;
 
 interface Pulse {
-  s: number;
-  e: number;
+  start: number;
+  end: number;
 }
 
-export interface Status {
-  running: boolean;
-  elapsed: number;
-  key: string;
-  chord: string;
-}
+/** Factory table for every node type, merged once at module load. */
+const UNIT_FACTORY = { ...GENERATOR_FACTORY, ...SOUND_FACTORY };
 
-function isCtxProvider(u: Unit | undefined): u is Unit & CtxProvider {
-  return !!u && typeof (u as unknown as CtxProvider).getContext === "function";
-}
-
-function isSink(u: Unit | undefined): u is Unit & NoteSink {
-  return !!u && typeof (u as unknown as NoteSink).noteOn === "function";
-}
-
-export class Engine {
-  ctx: AudioContext | null = null;
-  master!: GainNode;
-  noise!: AudioBuffer;
-  running = false;
-
+export class Engine implements UnitHost {
+  private ctxInternal: AudioContext | null = null;
+  private masterInternal: GainNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private graph: Graph = { nodes: [], edges: [] };
-  private units = new Map<string, Unit>();
-  private audioEdges = new Map<string, { from: Unit; to: Unit }>();
-  private defaultTransport = new Transport();
-  private genOrder: Generator[] = [];
-  private pulses = new Map<string, Pulse[]>();
-  private worker: Worker | null = null;
-  private interval: number | undefined;
+  private runtime: Reconciliation = { units: new Map(), audioEdges: new Map(), generators: [] };
+  private readonly pulses = new Map<string, Pulse[]>();
+  private readonly defaultTransport = new Transport();
+  private ticker: Ticker | null = null;
   private stopTimeout: number | undefined;
+  private isRunning = false;
 
-  ac(): AudioContext {
-    if (!this.ctx) throw new Error("AudioContext не создан");
-    return this.ctx;
+  /* ── UnitHost ── */
+
+  get audio(): AudioContext {
+    if (!this.ctxInternal) throw new Error("AudioContext has not been created yet");
+    return this.ctxInternal;
   }
 
-  /* ── жизненный цикл ── */
+  get master(): GainNode {
+    if (!this.masterInternal) throw new Error("Master bus has not been created yet");
+    return this.masterInternal;
+  }
 
-  async start() {
+  get noise(): AudioBuffer {
+    if (!this.noiseBuffer) throw new Error("Noise buffer has not been created yet");
+    return this.noiseBuffer;
+  }
+
+  get running(): boolean {
+    return this.isRunning;
+  }
+
+  /** Raw context for spectrums/debugging (null before first start). */
+  get context(): AudioContext | null {
+    return this.ctxInternal;
+  }
+
+  /* ── lifecycle ── */
+
+  async start(): Promise<void> {
     window.clearTimeout(this.stopTimeout);
-    if (!this.ctx) {
-      const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      this.ctx = new Ctor({ latencyHint: "playback" });
-      this.master = this.ctx.createGain();
-      this.master.gain.value = 0;
-      this.master.connect(this.ctx.destination);
-      const len = this.ctx.sampleRate * 2;
-      this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const d = this.noise.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-      this.reconcile();
-    }
-    await this.ctx.resume();
-    const t = this.ctx.currentTime;
-    this.master.gain.cancelScheduledValues(t);
-    this.master.gain.setValueAtTime(this.master.gain.value, t);
-    this.master.gain.linearRampToValueAtTime(1, t + 2);
-    this.running = true;
-    this.startTimer();
+    if (!this.ctxInternal) this.initialise();
+    const ctx = this.audio;
+    await ctx.resume();
+    const now = ctx.currentTime;
+    const master = this.master;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(master.gain.value, now);
+    master.gain.linearRampToValueAtTime(1, now + START_FADE_SECONDS);
+    this.isRunning = true;
+    this.ticker ??= createTicker(TICK_MS, () => this.tick());
+    this.ticker.start();
     this.tick();
   }
 
-  stop() {
-    if (!this.ctx || !this.running) return;
-    this.running = false;
-    const t = this.ctx.currentTime;
-    this.master.gain.cancelScheduledValues(t);
-    this.master.gain.setValueAtTime(this.master.gain.value, t);
-    this.master.gain.setTargetAtTime(0, t, 0.35);
+  stop(): void {
+    if (!this.ctxInternal || !this.isRunning) return;
+    this.isRunning = false;
+    const now = this.ctxInternal.currentTime;
+    const master = this.master;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(master.gain.value, now);
+    master.gain.setTargetAtTime(0, now, STOP_FADE_TAU);
     this.stopTimeout = window.setTimeout(() => {
-      if (!this.running && this.ctx) {
-        this.ctx.suspend();
-        this.stopTimer();
-      }
-    }, 2200);
+      if (this.isRunning || !this.ctxInternal) return;
+      this.ticker?.stop();
+      void this.ctxInternal.suspend();
+    }, SUSPEND_DELAY_MS);
   }
 
-  private startTimer() {
-    if (this.worker || this.interval !== undefined) return;
-    try {
-      const blob = new Blob(
-        ["let id=0;onmessage=e=>{clearInterval(id);if(e.data==='start'){id=setInterval(()=>postMessage(0)," + TICK_MS + ")}}"],
-        { type: "text/javascript" },
-      );
-      const w = new Worker(URL.createObjectURL(blob));
-      w.onmessage = () => this.tick();
-      w.postMessage("start");
-      this.worker = w;
-    } catch {
-      this.interval = window.setInterval(() => this.tick(), TICK_MS);
+  async toggle(): Promise<boolean> {
+    if (this.isRunning) {
+      this.stop();
+      return false;
     }
+    await this.start();
+    return true;
   }
 
-  private stopTimer() {
-    if (this.worker) {
-      this.worker.postMessage("stop");
-      this.worker.terminate();
-      this.worker = null;
-    }
-    if (this.interval !== undefined) {
-      window.clearInterval(this.interval);
-      this.interval = undefined;
-    }
+  private initialise(): void {
+    const Ctor =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) throw new Error("Web Audio API is not supported in this browser");
+    const ctx = new Ctor({ latencyHint: "playback" });
+    this.ctxInternal = ctx;
+    const master = ctx.createGain();
+    master.gain.value = 0;
+    master.connect(ctx.destination);
+    this.masterInternal = master;
+    const length = ctx.sampleRate * 2;
+    const noise = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = noise.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+    this.noiseBuffer = noise;
+    this.applyGraph();
   }
 
-  /* ── планировщик ── */
+  /* ── patch → runtime ── */
 
-  private tick() {
-    if (!this.ctx || !this.running) return;
-    const now = this.ctx.currentTime;
-    const wins = new Map<Transport, Win | null>();
-    for (const g of this.genOrder) {
-      const tr = g.clock ? g.clock.transport : this.defaultTransport;
-      if (!wins.has(tr)) wins.set(tr, tr.step(now, AHEAD));
-      const w = wins.get(tr);
-      if (!w) continue;
-      try {
-        g.run(w);
-      } catch (err) {
-        console.error(err);
-      }
-    }
-  }
-
-  /* ── граф ── */
-
-  setGraph(graph: Graph) {
+  setGraph(graph: Graph): void {
     this.graph = graph;
-    if (this.ctx) this.reconcile();
+    if (this.ctxInternal) this.applyGraph();
   }
 
-  private create(n: NodeData): Unit {
-    const args = [this, n.id, n.params] as const;
-    switch (n.type) {
-      case "clock":
-        return new ClockUnit(...args);
-      case "key":
-        return new KeyUnit(...args);
-      case "harmony":
-        return new HarmonyUnit(...args);
-      case "melody":
-        return new MelodyUnit(...args);
-      case "pedal":
-        return new PedalUnit(...args);
-      case "chorale":
-        return new ChoraleUnit(...args);
-      case "organ":
-        return new OrganUnit(...args);
-      case "filter":
-        return new FilterUnit(...args);
-      case "delay":
-        return new DelayUnit(...args);
-      case "reverb":
-        return new ReverbUnit(...args);
-      case "output":
-        return new OutputUnit(...args);
+  private applyGraph(): void {
+    this.runtime = reconcile(this.graph, this.runtime, (node) => this.createUnit(node));
+    for (const id of [...this.pulses.keys()]) {
+      if (!this.runtime.units.has(id)) this.pulses.delete(id);
     }
   }
 
-  private portType(e: Edge): string | undefined {
-    const from = this.graph.nodes.find((n) => n.id === e.from);
-    if (!from) return undefined;
-    return SPECS[from.type as NodeType].outputs[e.fromPort]?.type;
+  private createUnit(node: NodeData): Unit {
+    const Ctor = UNIT_FACTORY[node.type];
+    if (!Ctor) throw new Error(`Unknown node type: ${node.type}`);
+    return new Ctor(this, node.id, node.params);
   }
 
-  private reconcile() {
-    const g = this.graph;
-    const ids = new Set(g.nodes.map((n) => n.id));
+  /* ── scheduling ── */
 
-    for (const [id, u] of this.units) {
-      if (!ids.has(id)) {
-        u.dispose();
-        this.units.delete(id);
-        this.pulses.delete(id);
+  private tick(): void {
+    if (!this.ctxInternal || !this.isRunning) return;
+    const now = this.ctxInternal.currentTime;
+    const windows = new Map<object, Win | null>();
+    for (const generator of this.runtime.generators) {
+      const transport = generator.clock?.getTransport() ?? this.defaultTransport;
+      if (!windows.has(transport)) windows.set(transport, transport.step(now, LOOKAHEAD_SECONDS));
+      const window = windows.get(transport);
+      if (!window) continue;
+      try {
+        generator.run(window);
+      } catch (error) {
+        console.error("[engine] generator failed", generator.id, error);
       }
     }
-    for (const n of g.nodes) {
-      const u = this.units.get(n.id);
-      if (!u) {
-        this.units.set(n.id, this.create(n));
-      } else if (u.params !== n.params) {
-        const keyChanged =
-          u instanceof KeyUnit && (u.params.root !== n.params.root || u.params.mode !== n.params.mode);
-        u.setParams(n.params);
-        if (keyChanged) for (const x of this.units.values()) if (x instanceof Generator) x.reset();
-      }
-    }
-
-    // звуковые связи
-    const want = new Map<string, Edge>();
-    for (const e of g.edges) if (this.portType(e) === "audio") want.set(e.id, e);
-    for (const [id, c] of this.audioEdges) {
-      if (!want.has(id)) {
-        try {
-          if (c.from.output && c.to.input) c.from.output.disconnect(c.to.input);
-        } catch {
-          /* уже отключено */
-        }
-        this.audioEdges.delete(id);
-      }
-    }
-    for (const [id, e] of want) {
-      if (this.audioEdges.has(id)) continue;
-      const a = this.units.get(e.from);
-      const b = this.units.get(e.to);
-      if (a?.output && b?.input) {
-        a.output.connect(b.input);
-        this.audioEdges.set(id, { from: a, to: b });
-      }
-    }
-
-    // управляющие связи
-    for (const u of this.units.values()) {
-      if (u instanceof Generator) {
-        u.clock = null;
-        u.ctxSrc = null;
-        u.sinks = [];
-      }
-    }
-    for (const e of g.edges) {
-      const type = this.portType(e);
-      const from = this.units.get(e.from);
-      const to = this.units.get(e.to);
-      if (type === "clock" && to instanceof Generator && from instanceof ClockUnit) to.clock = from;
-      else if (type === "ctx" && to instanceof Generator && isCtxProvider(from)) to.ctxSrc = from;
-      else if (type === "note" && from instanceof Generator && isSink(to)) from.sinks.push(to);
-    }
-
-    const depth = (u: Generator, n = 0): number =>
-      n > 16 ? n : u.ctxSrc instanceof Generator ? 1 + depth(u.ctxSrc, n + 1) : 0;
-    this.genOrder = [...this.units.values()].filter((u): u is Generator => u instanceof Generator);
-    this.genOrder.sort((a, b) => depth(a) - depth(b));
   }
 
-  /* ── индикация ── */
+  /* ── telemetry ── */
 
-  pulse(id: string, s: number, e: number) {
-    let arr = this.pulses.get(id);
-    if (!arr) this.pulses.set(id, (arr = []));
-    arr.push({ s, e });
-    if (arr.length > 48 && this.ctx) {
-      const now = this.ctx.currentTime - 4;
+  pulse(nodeId: string, start: number, end: number): void {
+    const list = this.pulses.get(nodeId) ?? [];
+    list.push({ start, end });
+    if (list.length > MAX_PULSES && this.ctxInternal) {
+      const horizon = this.ctxInternal.currentTime - PULSE_HISTORY_SECONDS;
       this.pulses.set(
-        id,
-        arr.filter((p) => p.e > now),
+        nodeId,
+        list.filter((pulse) => pulse.end > horizon),
       );
+    } else {
+      this.pulses.set(nodeId, list);
     }
   }
 
-  level(id: string): number {
-    if (!this.ctx) return 0;
-    return this.levelDeep(id, this.ctx.currentTime, 0);
+  level(nodeId: string): number {
+    if (!this.ctxInternal) return 0;
+    return this.levelDeep(nodeId, this.ctxInternal.currentTime, 0);
   }
 
-  private levelDeep(id: string, now: number, depth: number): number {
-    const u = this.units.get(id);
-    if (!u || depth > 12) return 0;
-    if (u.customLevel) return u.customLevel(now);
+  private levelDeep(nodeId: string, now: number, depth: number): number {
+    const unit = this.runtime.units.get(nodeId);
+    if (!unit || depth > MAX_LEVEL_DEPTH) return 0;
+    if (unit.customLevel) return unit.customLevel(now);
     let best = 0;
-    const arr = this.pulses.get(id);
-    if (arr) {
-      for (const p of arr) {
-        if (now < p.s) continue;
-        const v = now <= p.e ? 1 : Math.exp(-(now - p.e) * 2.5);
-        if (v > best) best = v;
-      }
+    for (const pulse of this.pulses.get(nodeId) ?? []) {
+      if (now < pulse.start) continue;
+      const value = now <= pulse.end ? 1 : Math.exp(-(now - pulse.end) * 2.5);
+      if (value > best) best = value;
     }
-    if (u.input) {
-      for (const c of this.audioEdges.values()) {
-        if (c.to === u) best = Math.max(best, this.levelDeep(c.from.id, now, depth + 1));
+    if (unit.input) {
+      for (const cable of this.runtime.audioEdges.values()) {
+        if (cable.to === unit) best = Math.max(best, this.levelDeep(cable.from.id, now, depth + 1));
       }
     }
     return best;
   }
 
   getAnalyser(): AnalyserNode | null {
-    for (const u of this.units.values()) if (u instanceof OutputUnit) return u.analyser;
+    for (const unit of this.runtime.units.values()) {
+      if (unit instanceof OutputUnit) return unit.analyser;
+    }
     return null;
   }
 
-  status(): Status {
-    if (!this.ctx) return { running: false, elapsed: 0, key: "—", chord: "—" };
-    const now = this.ctx.currentTime;
-    let key = "—";
-    let chord = "—";
-    const units = [...this.units.values()];
-    const h = units.find((u): u is HarmonyUnit => u instanceof HarmonyUnit);
-    const k = units.find((u): u is KeyUnit => u instanceof KeyUnit);
-    const src: (Unit & CtxProvider) | undefined = h ?? k;
-    const c = src ? src.getContext() : defaultCtx();
-    key = `${NOTE_NAMES[c.root]} ${c.modeName.toLowerCase()}`;
-    if (h) {
-      const tr = h.clock ? h.clock.transport : this.defaultTransport;
-      if (tr.started) chord = c.chordAt(tr.beatAt(now)).name;
-    } else if (k) {
-      chord = c.chordAt(0).name;
+  status(): EngineStatus {
+    if (!this.ctxInternal) {
+      return { running: false, elapsed: 0, key: "—", chord: "—", voices: 0 };
     }
-    return { running: this.running, elapsed: now, key, chord };
+    const now = this.ctxInternal.currentTime;
+    const units = [...this.runtime.units.values()];
+    const harmony = units.find((u): u is HarmonyUnit => u instanceof HarmonyUnit);
+    const key = units.find((u): u is KeyUnit => u instanceof KeyUnit);
+    const source = harmony ?? key;
+    const context: MusicCtx = isContextSource(source) ? source.getContext() : defaultCtx();
+
+    let chord = "—";
+    if (harmony) {
+      const transport = harmony.clock?.getTransport() ?? this.defaultTransport;
+      if (transport.started) chord = context.chordAt(transport.beatAt(now)).name;
+    } else if (key) {
+      chord = context.chordAt(0).name;
+    }
+
+    return {
+      running: this.isRunning,
+      elapsed: now,
+      key: `${NOTE_NAMES[context.root]} ${context.modeName.toLowerCase()}`,
+      chord,
+      voices: units.filter((u) => u.input !== undefined).length,
+    };
   }
 }
 
+/** Application-wide singleton. Importable from UI components. */
 export const engine = new Engine();

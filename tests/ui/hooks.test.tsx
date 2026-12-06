@@ -1,0 +1,289 @@
+import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, renderHook } from "@testing-library/react";
+import { usePatchHistory } from "../../src/ui/hooks/usePatchHistory";
+import { useEngineStatus } from "../../src/ui/hooks/useEngineStatus";
+import { useHotkeys } from "../../src/ui/hooks/useHotkeys";
+import { useLatest } from "../../src/ui/hooks/useLatest";
+import { useViewport, worldDelta } from "../../src/ui/hooks/useViewport";
+import { frameSubscriberCount, subscribeFrame } from "../../src/ui/lib/ticker";
+import { buildDefaultGraph } from "../../src/graph/presets";
+import type { EngineStatus } from "../../src/audio/types";
+
+describe("usePatchHistory", () => {
+  it("applies actions and supports undo/redo", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    expect(result.current.canUndo).toBe(false);
+
+    act(() => result.current.dispatch({ type: "node/remove", id: "out" }));
+    expect(result.current.graph.nodes.some((n) => n.id === "out")).toBe(false);
+    expect(result.current.canUndo).toBe(true);
+
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.some((n) => n.id === "out")).toBe(true);
+    expect(result.current.canRedo).toBe(true);
+
+    act(() => result.current.redo());
+    expect(result.current.graph.nodes.some((n) => n.id === "out")).toBe(false);
+  });
+
+  it("does not record transient actions", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    act(() => result.current.applyTransient({ type: "node/move", id: "clock", x: 1, y: 1 }));
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("ignores no-op actions", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    const before = result.current.graph;
+    act(() => result.current.dispatch({ type: "node/move", id: "ghost", x: 0, y: 0 }));
+    expect(result.current.graph).toBe(before);
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("labels the next undo and redo steps", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    expect(result.current.undoLabel).toBeNull();
+    expect(result.current.redoLabel).toBeNull();
+
+    act(() => result.current.dispatch({ type: "node/removeMany", ids: ["flt", "dly"] }));
+    expect(result.current.undoLabel).toBe("Удалено 2 узла");
+    expect(result.current.snapshot.entries).toHaveLength(1);
+
+    act(() => result.current.undo());
+    expect(result.current.undoLabel).toBeNull();
+    expect(result.current.redoLabel).toBe("Удалено 2 узла");
+    // Redo steps are still listed, dimmed, in the panel.
+    expect(result.current.snapshot.entries[0]).toMatchObject({ direction: "future" });
+  });
+
+  it("resets to a new graph as an undoable step", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    act(() => result.current.reset({ nodes: [], edges: [] }));
+    expect(result.current.graph.nodes).toHaveLength(0);
+    expect(result.current.canUndo).toBe(true);
+  });
+
+  it("undo/redo are safe at the boundaries", () => {
+    const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
+    act(() => result.current.undo());
+    act(() => result.current.redo());
+    expect(result.current.graph.nodes.length).toBeGreaterThan(0);
+  });
+});
+
+describe("useEngineStatus", () => {
+  it("polls the engine and floors elapsed time", () => {
+    vi.useFakeTimers();
+    const status: EngineStatus = { running: true, elapsed: 12.9, key: "D", chord: "Dm", voices: 1 };
+    const source = { running: true, status: () => ({ ...status }) };
+    const { result } = renderHook(() => useEngineStatus(source, 100));
+    act(() => {
+      vi.advanceTimersByTime(110);
+    });
+    expect(result.current.elapsed).toBe(12);
+    expect(result.current.chord).toBe("Dm");
+    vi.useRealTimers();
+  });
+
+  it("keeps the previous object when nothing changed", () => {
+    vi.useFakeTimers();
+    const source = {
+      running: false,
+      status: () => ({ running: false, elapsed: 0, key: "—", chord: "—", voices: 0 }),
+    };
+    const { result } = renderHook(() => useEngineStatus(source, 100));
+    const first = result.current;
+    act(() => {
+      vi.advanceTimersByTime(110);
+    });
+    expect(result.current).toBe(first);
+    vi.useRealTimers();
+  });
+});
+
+describe("ticker", () => {
+  it("subscribes and unsubscribes", () => {
+    const before = frameSubscriberCount();
+    const unsubscribe = subscribeFrame(() => undefined);
+    expect(frameSubscriberCount()).toBe(before + 1);
+    unsubscribe();
+    expect(frameSubscriberCount()).toBe(before);
+  });
+});
+
+describe("useHotkeys", () => {
+  const fire = (init: KeyboardEventInit) => fireEvent.keyDown(window, init);
+
+  it("routes space, undo, redo and fit to the handlers", () => {
+    const handlers = {
+      onToggle: vi.fn(),
+      onUndo: vi.fn(),
+      onRedo: vi.fn(),
+      onFit: vi.fn(),
+    };
+    renderHook(() => useHotkeys(handlers));
+
+    fire({ code: "Space" });
+    fire({ key: "z", ctrlKey: true });
+    fire({ key: "z", ctrlKey: true, shiftKey: true });
+    fire({ key: "y", metaKey: true });
+    fire({ key: "f" });
+
+    expect(handlers.onToggle).toHaveBeenCalledTimes(1);
+    expect(handlers.onUndo).toHaveBeenCalledTimes(1);
+    expect(handlers.onRedo).toHaveBeenCalledTimes(2);
+    expect(handlers.onFit).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes copy, paste, duplicate and the palette shortcut", () => {
+    const handlers = {
+      onCopy: vi.fn(),
+      onPaste: vi.fn(),
+      onDuplicate: vi.fn(),
+      onPalette: vi.fn(),
+    };
+    renderHook(() => useHotkeys(handlers));
+
+    fire({ key: "c", ctrlKey: true });
+    fire({ key: "c", metaKey: true });
+    fire({ key: "v", ctrlKey: true });
+    fire({ key: "d", metaKey: true });
+    fire({ key: "k", ctrlKey: true });
+
+    expect(handlers.onCopy).toHaveBeenCalledTimes(2);
+    expect(handlers.onPaste).toHaveBeenCalledTimes(1);
+    expect(handlers.onDuplicate).toHaveBeenCalledTimes(1);
+    expect(handlers.onPalette).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the browser's own copy and paste alone when no handler is wired", () => {
+    const handlers = { onToggle: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+
+    const copy = new KeyboardEvent("keydown", { key: "c", ctrlKey: true, cancelable: true });
+    const paste = new KeyboardEvent("keydown", { key: "v", ctrlKey: true, cancelable: true });
+    window.dispatchEvent(copy);
+    window.dispatchEvent(paste);
+
+    expect(copy.defaultPrevented).toBe(false);
+    expect(paste.defaultPrevented).toBe(false);
+  });
+
+  it("ignores auto-repeat and modifier-space", () => {
+    const handlers = { onToggle: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+    fire({ code: "Space", repeat: true });
+    fire({ code: "Space", ctrlKey: true });
+    expect(handlers.onToggle).not.toHaveBeenCalled();
+  });
+
+  it("does nothing while the user is typing", () => {
+    const handlers = { onToggle: vi.fn(), onUndo: vi.fn(), onFit: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+    const input = document.createElement("input");
+    document.body.append(input);
+    fireEvent.keyDown(input, { code: "Space" });
+    fireEvent.keyDown(input, { key: "z", ctrlKey: true });
+    fireEvent.keyDown(input, { key: "f" });
+
+    const editable = document.createElement("div");
+    editable.setAttribute("contenteditable", "true");
+    document.body.append(editable);
+    fireEvent.keyDown(editable, { key: "f" });
+
+    expect(handlers.onToggle).not.toHaveBeenCalled();
+    expect(handlers.onUndo).not.toHaveBeenCalled();
+    expect(handlers.onFit).not.toHaveBeenCalled();
+    input.remove();
+    editable.remove();
+  });
+
+  it("blurs the active element so space never re-triggers a button", () => {
+    const handlers = { onToggle: vi.fn() };
+    renderHook(() => useHotkeys(handlers));
+    const button = document.createElement("button");
+    document.body.append(button);
+    button.focus();
+    fire({ code: "Space" });
+    expect(document.activeElement).not.toBe(button);
+    button.remove();
+  });
+
+  it("detaches the listener on unmount", () => {
+    const handlers = { onFit: vi.fn() };
+    const view = renderHook(() => useHotkeys(handlers));
+    view.unmount();
+    fire({ key: "f" });
+    expect(handlers.onFit).not.toHaveBeenCalled();
+  });
+});
+
+describe("useLatest", () => {
+  it("always exposes the newest value without re-subscribing", () => {
+    const { result, rerender } = renderHook(({ value }) => useLatest(value), {
+      initialProps: { value: 1 },
+    });
+    const ref = result.current;
+    expect(ref.current).toBe(1);
+    rerender({ value: 2 });
+    expect(result.current).toBe(ref);
+    expect(ref.current).toBe(2);
+  });
+});
+
+describe("useViewport", () => {
+  const rect = { width: 800, height: 600, left: 0, top: 0 } as DOMRect;
+  const makeContainer = () => {
+    const element = document.createElement("div");
+    element.getBoundingClientRect = () => rect;
+    document.body.append(element);
+    return element;
+  };
+
+  it("reports the container size and refits the camera", () => {
+    const element = makeContainer();
+    const ref = { current: element } as React.RefObject<HTMLDivElement | null>;
+    const nodes = [{ id: "a", type: "clock" as const, x: 0, y: 0, params: {} }];
+    const { result } = renderHook(() => useViewport(ref, nodes));
+
+    expect(result.current.size()).toEqual({ width: 800, height: 600 });
+    act(() => result.current.fit());
+    expect(result.current.view.z).toBeGreaterThan(0);
+    element.remove();
+  });
+
+  it("falls back to a zero size without a container", () => {
+    const ref = { current: null };
+    const { result } = renderHook(() => useViewport(ref, []));
+    expect(result.current.size()).toEqual({ width: 0, height: 0 });
+    act(() => result.current.zoomBy(2));
+    expect(result.current.view.z).toBeGreaterThan(0);
+  });
+
+  it("zooms around the pointer on wheel events", () => {
+    const element = makeContainer();
+    const ref = { current: element } as React.RefObject<HTMLDivElement | null>;
+    const { result } = renderHook(() => useViewport(ref, []));
+    const before = result.current.view.z;
+
+    act(() => {
+      element.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -240, clientX: 100, clientY: 100, bubbles: true }),
+      );
+    });
+    expect(result.current.view.z).not.toBe(before);
+
+    act(() => {
+      element.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 3, deltaMode: 1, clientX: 10, clientY: 10 }),
+      );
+    });
+    expect(result.current.view.z).toBeGreaterThan(0);
+    element.remove();
+  });
+
+  it("computes world-space deltas with the current zoom", () => {
+    expect(worldDelta({ x: 0, y: 0, z: 2 }, 10, 20)).toEqual({ x: 5, y: 10 });
+    expect(worldDelta({ x: 0, y: 0, z: 0 }, 10, 20)).toEqual({ x: 1000, y: 2000 });
+  });
+});

@@ -1,4 +1,5 @@
-import type { NodeType, Params } from "./spec";
+import type { NodeType } from "../core/schema";
+import type { Params } from "./specTypes";
 
 export interface NodeData {
   id: string;
@@ -26,3 +27,11 @@ export interface View {
   y: number;
   z: number;
 }
+
+export interface PortRef {
+  node: string;
+  port: number;
+  dir: "in" | "out";
+}
+
+export const EMPTY_GRAPH: Graph = Object.freeze({ nodes: [], edges: [] });
