@@ -288,6 +288,18 @@ try {
   assert.match(await page.getByText(/^Голосов:/).textContent(), /Голосов: \d+/);
   console.log("PASS: polyphony, status, canvas menu and expanded visualization");
 
+  // Long-task observations are independent of scheduler telemetry and scoped to
+  // slider interaction vs steady-state playback. They have no stack attribution.
+  await page.evaluate(() => {
+    window.__resizeTasks = [];
+    window.__resizeObserver = new PerformanceObserver((list) => {
+      window.__resizeTasks.push(
+        ...list.getEntries().map((entry) => ({ start: entry.startTime, duration: entry.duration })),
+      );
+    });
+    window.__resizeObserver.observe({ type: "longtask", buffered: false });
+    window.__resizeMark = performance.now();
+  });
   // Reproduce the reported configuration: both organs at 16 voices and 1 s attack.
   const allVoices = page.getByRole("slider", { name: "Голоса органа" });
   const attacks = page.getByRole("slider", { name: "Атака" });
@@ -306,6 +318,7 @@ try {
     while (Number(await attack.getAttribute("aria-valuenow")) < 1) await attack.press("ArrowRight");
     assert(Math.abs(Number(await attack.getAttribute("aria-valuenow")) - 1) <= 0.11);
   }
+  const resize16End = await page.evaluate(() => performance.now());
   const stressPeaks = [];
   const stressTimes = [];
   const stressWall = Date.now();
@@ -330,12 +343,14 @@ try {
     "output frequently silent with both organs at 16 voices",
   );
 
+  const steady16End = await page.evaluate(() => performance.now());
   for (let i = 0; i < 2; i++) {
     await allVoices.nth(i).focus();
     while (Number(await allVoices.nth(i).getAttribute("aria-valuenow")) < 24)
       await allVoices.nth(i).press("ArrowRight");
     assert.equal(await allVoices.nth(i).getAttribute("aria-valuenow"), "24");
   }
+  const resize24End = await page.evaluate(() => performance.now());
   let maximumNonzero = 0;
   const stressStart = Date.now();
   const contextStart = await page.evaluate(
@@ -361,6 +376,28 @@ try {
     maximumNonzero >= Math.ceil(duration * 0.7),
     "output frequently silent at maximum polyphony",
   );
+
+  const longTasks = await page.evaluate(
+    ({ resize16End, steady16End, resize24End }) => {
+      const start = window.__resizeMark;
+      const end = performance.now();
+      const bins = [
+        ["resize 8→16", start, resize16End],
+        ["steady 16", resize16End, steady16End],
+        ["resize 16→24", steady16End, resize24End],
+        ["steady 24", resize24End, end],
+      ];
+      window.__resizeObserver.disconnect();
+      return bins.map(([name, from, to]) => {
+        const entries = window.__resizeTasks.filter(
+          (entry) => entry.start >= from && entry.start < to,
+        );
+        return `${name}: ${entries.length} long tasks, max ${Math.max(0, ...entries.map((entry) => entry.duration)).toFixed(0)} ms`;
+      });
+    },
+    { resize16End, steady16End, resize24End },
+  );
+  console.log(`Main-thread long tasks: ${longTasks.join("; ")}`);
 
   const resize = await page.evaluate(async () => {
     const engine = (await import("/src/audio/engine.ts")).engine;

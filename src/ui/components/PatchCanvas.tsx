@@ -13,6 +13,7 @@ import type { Graph, NodeData, PortRef, View } from "../../graph/types";
 import { boxFromDrag, has, idsInBox, shiftClick, type Selection } from "../lib/selection";
 import { cablePath, screenToWorld, snapPoint } from "../lib/viewport";
 import { layout, portDash } from "../tokens";
+import { useLatest } from "../hooks/useLatest";
 import { Cable } from "./Cable";
 import { ContextMenu } from "./ContextMenu";
 import { Minimap } from "./Minimap";
@@ -108,6 +109,10 @@ export function PatchCanvas({
     [containerRef, view],
   );
 
+  // Stable handlers let unchanged NodeViews retain memoization across parameter
+  // edits, while each gesture still snapshots the current graph and camera.
+  const gestureState = useLatest({ graph, nodeMap, selection, pointerToWorld, zoom: view.z });
+
   /* ── background: pan, marquee or clear selection ── */
   const handleBackgroundPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || event.button !== 0) return;
@@ -173,6 +178,7 @@ export function PatchCanvas({
   const handleHeaderPointerDown = useCallback(
     (event: ReactPointerEvent, node: NodeData) => {
       if (event.button !== 0) return;
+      const { graph, selection, zoom } = gestureState.current;
       event.preventDefault();
 
       // Click semantics: shift toggles, plain click selects one, already-selected
@@ -197,7 +203,6 @@ export function PatchCanvas({
       );
       const originX = event.clientX;
       const originY = event.clientY;
-      const zoom = view.z;
       let moved = false;
       const move = (moveEvent: PointerEvent) => {
         const dx = (moveEvent.clientX - originX) / zoom;
@@ -225,7 +230,7 @@ export function PatchCanvas({
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     },
-    [graph.nodes, onMove, onMoveMany, onSelect, selection, view.z],
+    [gestureState, onMove, onMoveMany, onSelect],
   );
 
   /* ── wiring ── */
@@ -234,6 +239,7 @@ export function PatchCanvas({
       if (event.button !== 0) return;
       event.stopPropagation();
       event.preventDefault();
+      const { graph, nodeMap, pointerToWorld } = gestureState.current;
 
       let from: PortRef = { node: node.id, port: index, dir: direction };
       if (direction === "in") {
@@ -278,7 +284,7 @@ export function PatchCanvas({
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     },
-    [graph.edges, nodeMap, onConnect, onDisconnect, pointerToWorld],
+    [gestureState, onConnect, onDisconnect],
   );
 
   /* ── context menu ── */
