@@ -127,7 +127,9 @@ export class Engine implements UnitHost {
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) throw new Error("Web Audio API is not supported in this browser");
-    const ctx = new Ctor({ latencyHint: "playback" });
+    // Use the browser default, matching the independently working output test.
+    // This also avoids forcing a high-latency output configuration.
+    const ctx = new Ctor();
     this.ctxInternal = ctx;
     const master = ctx.createGain();
     master.gain.value = 0;
