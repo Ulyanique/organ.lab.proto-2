@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { engine } from "../../audio/engine";
 import { useFrame } from "../hooks/useFrame";
+import { SPECS } from "../../graph/spec";
+import { Slider } from "./controls";
 
 type VisualMode = "spectrum" | "waveform" | "spectrogram";
 const MIN_HZ = 30;
@@ -17,18 +19,33 @@ function VisualCanvas({
   nodeId,
   mode,
   height,
+  speed,
+  connected,
 }: {
   nodeId: string;
   mode: VisualMode;
   height: number;
+  speed: number;
+  connected: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const lastFrame = useRef(0);
+  const scrollRemainder = useRef(0);
+  const timeLabel = useRef<HTMLSpanElement>(null);
+  const safeSpeed = Number.isFinite(speed) ? Math.max(10, Math.min(80, speed)) : 30;
+  useEffect(() => {
+    // Existing history was recorded at a different time scale.
+    const canvas = canvasRef.current;
+    if (canvas && mode === "spectrogram") canvas.width = 0;
+    scrollRemainder.current = 0;
+    lastFrame.current = 0;
+  }, [safeSpeed, mode]);
 
   useFrame(() => {
     const now = performance.now();
     if (now - lastFrame.current < 1000 / 30) return;
+    const elapsed = lastFrame.current ? Math.min((now - lastFrame.current) / 1000, 0.25) : 0;
     lastFrame.current = now;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -46,12 +63,24 @@ function VisualCanvas({
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const analyser = engine.getAnalyser(nodeId);
-    if (!analyser || !engine.running || !engine.context) {
+    if (timeLabel.current) {
+      timeLabel.current.textContent =
+        mode === "waveform" && analyser && engine.context
+          ? `${((analyser.fftSize / engine.context.sampleRate) * 1000).toFixed(0)} мс`
+          : mode === "spectrogram"
+            ? `−${(width / safeSpeed).toFixed(1)} с`
+            : "";
+    }
+    if (!connected || !analyser || !engine.running || !engine.context) {
       ctx.fillStyle = "#101016";
       ctx.fillRect(0, 0, width, heightPx);
       ctx.fillStyle = "#777780";
       ctx.font = "10px sans-serif";
-      ctx.fillText("Ожидание сигнала", 6, Math.min(18, heightPx - 4));
+      ctx.fillText(
+        connected ? "Запустите звук" : "Подключите звук ко входу",
+        6,
+        Math.min(18, heightPx - 4),
+      );
       return;
     }
     const length = mode === "waveform" ? analyser.fftSize : analyser.frequencyBinCount;
@@ -64,9 +93,14 @@ function VisualCanvas({
     else analyser.getByteFrequencyData(buffer);
 
     if (mode === "spectrogram") {
-      // Scroll history left in device pixels before drawing a new logarithmic column.
+      // Move by elapsed audio-display time, not by frame count; integer device
+      // pixels plus a remainder keep the speed independent of DPR and FPS.
+      scrollRemainder.current += elapsed * safeSpeed * dpr;
+      const shift = Math.min(canvas.width, Math.floor(scrollRemainder.current));
+      if (shift < 1) return;
+      scrollRemainder.current -= shift;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(canvas, -Math.max(1, Math.round(dpr)), 0);
+      ctx.drawImage(canvas, -shift, 0);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const nyquist = engine.context.sampleRate / 2;
       for (let y = 0; y < heightPx; y++) {
@@ -74,7 +108,7 @@ function VisualCanvas({
         const bin = Math.min(buffer.length - 1, Math.floor((hz / nyquist) * buffer.length));
         const intensity = buffer[bin] / 255;
         ctx.fillStyle = `rgb(${Math.round(intensity * 240)},${Math.round(intensity * intensity * 160)},${Math.round(20 + intensity * 100)})`;
-        ctx.fillRect(width - 1, y, 1, 1);
+        ctx.fillRect(width - shift / dpr, y, shift / dpr + 0.5 / dpr, 1);
       }
       return;
     }
@@ -107,14 +141,52 @@ function VisualCanvas({
   });
 
   return (
-    <canvas
-      ref={canvasRef}
-      data-visualization={mode}
-      data-visual-node={nodeId}
-      className="block w-full"
-      style={{ height }}
-      aria-label={`${LABELS[mode]}: визуализация аудиосигнала`}
-    />
+    <div className="relative" style={{ height }}>
+      <canvas
+        ref={canvasRef}
+        data-visualization={mode}
+        data-visual-node={nodeId}
+        className="block w-full"
+        style={{ height }}
+        aria-label={`${LABELS[mode]}: визуализация аудиосигнала`}
+      />
+      {!connected && (
+        <span className="pointer-events-none absolute left-1 top-1 bg-[#101016] text-[9px] text-[#ccc]">
+          Подключите звук ко входу
+        </span>
+      )}
+      <div
+        aria-label="Шкала визуализации"
+        className="pointer-events-none absolute inset-0 select-none text-[9px] leading-none text-[#b8b8c2]"
+      >
+        {mode === "spectrum" && (
+          <>
+            <span className="absolute bottom-0 left-1">30 Гц</span>
+            <span className="absolute bottom-0" style={{ left: "61%" }}>
+              1 кГц
+            </span>
+            <span className="absolute bottom-0 right-1">9 кГц</span>
+          </>
+        )}
+        {mode === "spectrogram" && (
+          <>
+            <span className="absolute left-1 top-0">9 кГц</span>
+            <span className="absolute left-1" style={{ top: "39%" }}>
+              1 кГц
+            </span>
+            <span className="absolute bottom-3 left-1">30 Гц</span>
+            <span ref={timeLabel} className="absolute bottom-0 left-1" />
+            <span className="absolute bottom-0 right-1">сейчас</span>
+          </>
+        )}
+        {mode === "waveform" && (
+          <>
+            <span className="absolute bottom-0 left-1">0 мс</span>
+            <span ref={timeLabel} className="absolute bottom-0 right-1" />
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -123,10 +195,16 @@ export function Spectrum({
   nodeId,
   mode,
   height,
+  speed,
+  connected,
+  onSpeedChange,
 }: {
   nodeId: string;
   mode: VisualMode;
   height: number;
+  speed: number;
+  connected: boolean;
+  onSpeedChange: (speed: number) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -144,7 +222,15 @@ export function Spectrum({
   }, [expanded]);
   return (
     <div className="relative min-w-0" style={{ height }}>
-      <VisualCanvas nodeId={nodeId} mode={mode} height={height} />
+      {!expanded && (
+        <VisualCanvas
+          nodeId={nodeId}
+          mode={mode}
+          height={height}
+          speed={speed}
+          connected={connected}
+        />
+      )}
       <button
         type="button"
         aria-label={`Развернуть: ${LABELS[mode]}`}
@@ -181,7 +267,22 @@ export function Spectrum({
                   Закрыть
                 </button>
               </div>
-              <VisualCanvas nodeId={nodeId} mode={mode} height={320} />
+              {mode === "spectrogram" && SPECS.spectrogram.params[0]?.kind === "slider" && (
+                <div className="mb-3 max-w-xs">
+                  <Slider
+                    spec={SPECS.spectrogram.params[0]}
+                    value={speed}
+                    onChange={onSpeedChange}
+                  />
+                </div>
+              )}
+              <VisualCanvas
+                nodeId={nodeId}
+                mode={mode}
+                height={320}
+                speed={speed}
+                connected={connected}
+              />
             </section>
           </div>,
           document.body,

@@ -7,6 +7,7 @@ import { Drawbars } from "../../src/ui/components/controls/Drawbars";
 import { Header } from "../../src/ui/components/Header";
 import { StatusBar } from "../../src/ui/components/StatusBar";
 import { NodePalette } from "../../src/ui/components/NodePalette";
+import { Spectrum } from "../../src/ui/components/Spectrum";
 import type { ChoiceSpec, SliderSpec } from "../../src/graph/specTypes";
 import { SPECS } from "../../src/graph/spec";
 import { capturePointer, hasPointerCapture } from "../../src/ui/lib/pointer";
@@ -213,5 +214,32 @@ describe("pointer helpers", () => {
       throw new Error("unsupported");
     };
     expect(() => capturePointer(element, 1)).not.toThrow();
+  });
+});
+
+describe("visual monitoring", () => {
+  it("shows an explicit disconnected hint and expanded spectrogram speed control", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(
+      <Spectrum
+        nodeId="spec"
+        mode="spectrogram"
+        height={52}
+        connected={false}
+        speed={30}
+        onSpeedChange={change}
+      />,
+    );
+    expect(screen.getByText("Подключите звук ко входу")).toBeInTheDocument();
+    expect(screen.getByText("9 кГц")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Развернуть: Спектрограмма" }));
+    const slider = screen.getByRole("slider", { name: "Скорость спектрограммы" });
+    expect(slider).toHaveAttribute("aria-valuenow", "30");
+    slider.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(change).toHaveBeenCalledWith(35);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

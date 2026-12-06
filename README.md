@@ -235,3 +235,12 @@ while their preallocated pipes remain available for reuse. The polyphony setting
 is a maximum, not a target number of sounding voices. High settings, many active
 notes, or enabled couplers can still overload some audio devices; scheduler delay
 is not a measurement of audio-thread load.
+
+Spectrum views label frequency on a logarithmic scale; the oscilloscope shows
+its sampled window in milliseconds. The spectrogram labels frequency and the
+approximate age of its history. Its speed slider is saved with the patch and is
+also available in the expanded view. Changing speed clears the old history;
+background-tab throttling or frame stalls can make the displayed time approximate.
+An unconnected visualizer explicitly asks for an audio input; a connected input
+can still be silent. When expanded, the inline display is paused to avoid drawing
+it twice.

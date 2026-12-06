@@ -69,7 +69,10 @@ try {
   await voices.press("ArrowRight");
   await voices.press("ArrowRight");
   assert.equal(await voices.getAttribute("aria-valuenow"), "10");
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => {
+    const doc = JSON.parse(localStorage.getItem("organum-infinitum:v2"));
+    return doc?.graph.nodes.find((node) => node.type === "organ")?.params.polyphony === 10;
+  });
   const storedVoices = await page.evaluate(() => {
     const doc = JSON.parse(localStorage.getItem("organum-infinitum:v2"));
     return doc.graph.nodes.find((node) => node.type === "organ").params.polyphony;
@@ -100,10 +103,53 @@ try {
     .locator("[data-node-id]")
     .filter({ has: page.locator('[data-visualization="spectrogram"]') });
   assert.equal(await spectrogram.count(), 1);
+  assert.equal(await spectrogram.getByText("Подключите звук ко входу").count(), 1);
+  const speed = spectrogram.getByRole("slider", { name: "Скорость спектрограммы" });
+  await speed.focus();
+  await speed.press("ArrowRight");
+  assert.equal(await speed.getAttribute("aria-valuenow"), "35");
   await spectrogram.getByRole("button", { name: /Развернуть/ }).click();
   assert.equal(await page.getByRole("dialog", { name: "Спектрограмма" }).count(), 1);
+  assert.equal(
+    await page
+      .getByRole("dialog")
+      .getByRole("slider", { name: "Скорость спектрограммы" })
+      .getAttribute("aria-valuenow"),
+    "35",
+  );
   await page.keyboard.press("Escape");
   assert.equal(await page.getByRole("dialog").count(), 0);
+  // Connect immediately after creation; context-menu nodes initially overlap.
+  for (const [mode, name] of [
+    ["spectrogram", null],
+    ["spectrum", "Спектр"],
+    ["waveform", "Осциллограф"],
+  ]) {
+    if (name) {
+      await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    }
+    const node = page
+      .locator("[data-node-id]")
+      .filter({ has: page.locator(`[data-visualization="${mode}"]`) })
+      .filter({ has: page.getByText("Подключите звук ко входу") });
+    assert.equal(await node.count(), 1);
+    const id = await node.getAttribute("data-node-id");
+    const source = page.locator('[data-node-id="flt"] [data-direction="out"]').first();
+    const target = node.locator('[data-direction="in"]').first();
+    const a = await source.boundingBox();
+    const b = await target.boundingBox();
+    assert(a && b, "visualizer ports must be on screen");
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await page
+      .locator(`[data-node-id="${id}"]`)
+      .getByText("Подключите звук ко входу")
+      .waitFor({ state: "detached" });
+  }
+  console.log("PASS: three connected visualizers, scales and speed control");
   const outputCanvas = page
     .locator("[data-node-id]")
     .filter({ hasText: "Выход" })
@@ -172,14 +218,26 @@ try {
     assert.equal(await allVoices.nth(i).getAttribute("aria-valuenow"), "24");
   }
   let maximumNonzero = 0;
+  const stressStart = Date.now();
+  const contextStart = await page.evaluate(
+    async () => (await import("/src/audio/engine.ts")).engine.context.currentTime,
+  );
+  let schedulerMax = 0;
   for (let i = 0; i < duration; i++) {
     await page.waitForTimeout(1000);
-    const output = await page.evaluate(
-      async () => (await import("/src/audio/engine.ts")).engine.outputDiagnostics().output,
-    );
-    if (output > 0.0001) maximumNonzero++;
+    const sample = await page.evaluate(async () => {
+      const engine = (await import("/src/audio/engine.ts")).engine;
+      return { output: engine.outputDiagnostics().output, delay: engine.status().schedulerDelayMs };
+    });
+    if (sample.output > 0.0001) maximumNonzero++;
+    schedulerMax = Math.max(schedulerMax, sample.delay ?? 0);
   }
-  console.log(`24+24 voices: nonzero ${maximumNonzero}/${duration}`);
+  const contextEnd = await page.evaluate(
+    async () => (await import("/src/audio/engine.ts")).engine.context.currentTime,
+  );
+  console.log(
+    `24+24 voices with 3 visualizers: nonzero ${maximumNonzero}/${duration}, audio ${(contextEnd - contextStart).toFixed(1)}s / ${((Date.now() - stressStart) / 1000).toFixed(1)}s, max reported scheduler delay ${schedulerMax} ms`,
+  );
   assert(
     maximumNonzero >= Math.ceil(duration * 0.7),
     "output frequently silent at maximum polyphony",

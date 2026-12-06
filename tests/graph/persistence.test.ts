@@ -62,6 +62,18 @@ describe("parseGraph", () => {
     expect(parseDocument(toDocument(graph!))!.nodes[1].params.polyphony).toBe(16);
   });
 
+  it("preserves spectrogram speed and defaults older visualization nodes", () => {
+    const graph = parseGraph({
+      nodes: [
+        { id: "old", type: "spectrogram", x: 0, y: 0, params: {} },
+        { id: "new", type: "spectrogram", x: 10, y: 0, params: { speed: 55 } },
+      ],
+      edges: [],
+    });
+    expect(graph!.nodes[0].params.speed).toBe(30);
+    expect(parseDocument(toDocument(graph!))!.nodes[1].params.speed).toBe(55);
+  });
+
   it("drops edges that reference missing nodes or mismatched ports", () => {
     const graph = parseGraph({
       nodes: [
