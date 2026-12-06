@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { patchReducer } from "../../src/graph/actions";
 import { buildDefaultGraph } from "../../src/graph/presets";
-import type { Graph } from "../../src/graph/types";
+import type { Graph, NodeData } from "../../src/graph/types";
 
 describe("patchReducer", () => {
   const base = (): Graph => buildDefaultGraph();
@@ -43,6 +43,37 @@ describe("patchReducer", () => {
     const graph = patchReducer(base(), { type: "node/remove", id: "out" });
     expect(graph.nodes.some((n) => n.id === "out")).toBe(false);
     expect(graph.edges.some((e) => e.to === "out")).toBe(false);
+  });
+
+  it("adds a node from a NodeData payload", () => {
+    const node: NodeData = {
+      id: "new-filter",
+      type: "filter",
+      x: 100,
+      y: 200,
+      params: { cutoff: 1200, q: 2 },
+    };
+    const next = patchReducer(base(), { type: "node/add", node });
+    const added = next.nodes.find((n) => n.id === "new-filter");
+    expect(added).toMatchObject({ type: "filter", x: 100, y: 200 });
+    expect(added?.params.cutoff).toBe(1200);
+  });
+
+  it("disconnects all cables into a port", () => {
+    const graph = patchReducer(base(), {
+      type: "edge/connect",
+      from: { node: "clock", port: 0, dir: "out" },
+      to: { node: "harm", port: 1, dir: "in" },
+    });
+    const edgesBefore = graph.edges.filter((e) => e.to === "harm" && e.toPort === 1);
+    expect(edgesBefore).toHaveLength(1);
+
+    const removed = patchReducer(graph, {
+      type: "edge/disconnectInput",
+      node: "harm",
+      port: 1,
+    });
+    expect(removed.edges.filter((e) => e.to === "harm" && e.toPort === 1)).toHaveLength(0);
   });
 });
 

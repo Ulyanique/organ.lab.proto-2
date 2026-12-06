@@ -132,7 +132,7 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 ## v1.5 — Performance and audio quality
 
 - [ ] Move impulse-response generation into an **AudioWorklet** (off the main thread).
-- [ ] **Voice pooling** for the organ (recycle oscillators instead of allocating per note).
+- [x] **Voice pooling** for the organ (recycle oscillators instead of allocating per note). Done in `6535a47`: fixed pool of 24 voices built in `onParams`, zero audio nodes allocated per note (measured across 64 notes).
 - [ ] **Adaptive scheduling**: widen look-ahead when the tab is under load.
 - [ ] Benchmark harness (Vitest `bench`) for reconcile, generator ticks, IR generation.
 - [ ] Offline render mode using `OfflineAudioContext` for deterministic exports.
