@@ -214,6 +214,23 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.dispose();
   });
 
+  it("fades a stolen single voice before retuning", () => {
+    const organ = make({ polyphony: 1, chiff: 0 });
+    organ.noteOn(60, 0, 4, 0.5);
+    const envelope = organ.envelopeFor(60)!;
+    fake.currentTime = 1;
+    organ.noteOn(64, 1, 4, 0.5);
+    const ramp = vi.mocked(envelope.gain.linearRampToValueAtTime).mock.calls.at(-1)!;
+    expect(ramp[0]).toBe(0);
+    expect(ramp[1]).toBeCloseTo(1.024);
+    const voiceStart = vi.mocked(envelope.gain.setValueAtTime).mock.calls.at(-1)!;
+    expect(voiceStart[1]).toBeCloseTo(1.025);
+    expect(organ.activeVoiceCount(1.01)).toBe(0);
+    expect(organ.activeVoiceCount(1.1)).toBe(1);
+    expect(organ.activeVoiceCount(100)).toBe(0);
+    organ.dispose();
+  });
+
   it("clamps a start time in the past to the current context time", () => {
     const organ = make();
     fake.currentTime = 10;

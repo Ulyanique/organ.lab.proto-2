@@ -94,7 +94,34 @@ try {
   await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
   await page.getByRole("menuitem", { name: "Фильтр", exact: true }).click();
   assert.equal(await page.locator("[data-node-id]").count(), before + 1);
-  console.log("PASS: polyphony control, persistence and canvas menu");
+  await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
+  await page.getByRole("menuitem", { name: "Спектрограмма", exact: true }).click();
+  const spectrogram = page
+    .locator("[data-node-id]")
+    .filter({ has: page.locator('[data-visualization="spectrogram"]') });
+  assert.equal(await spectrogram.count(), 1);
+  await spectrogram.getByRole("button", { name: /Развернуть/ }).click();
+  assert.equal(await page.getByRole("dialog", { name: "Спектрограмма" }).count(), 1);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  const outputCanvas = page
+    .locator("[data-node-id]")
+    .filter({ hasText: "Выход" })
+    .locator("canvas");
+  assert.equal(await outputCanvas.count(), 1);
+  assert(
+    await outputCanvas.evaluate((canvas) => canvas.width > 0 && canvas.height > 0),
+    "output canvas must have dimensions",
+  );
+  const visibleTrace = await outputCanvas.evaluate((canvas) => {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let bright = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] > 180 && pixels[i + 1] > 180) bright++;
+    return bright;
+  });
+  assert(visibleTrace > 10, "output spectrum must draw a visible trace");
+  assert.match(await page.getByText(/^Голосов:/).textContent(), /Голосов: \d+/);
+  console.log("PASS: polyphony, status, canvas menu and expanded visualization");
 
   for (const name of ["Крипта", "Ночная служба", "Бездна"]) {
     await page.getByRole("button", { name, exact: true }).click();

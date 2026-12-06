@@ -26,6 +26,9 @@ export const nodeTypeSchema = z.enum([
   "filter",
   "delay",
   "reverb",
+  "spectrum",
+  "scope",
+  "spectrogram",
   "output",
 ]);
 

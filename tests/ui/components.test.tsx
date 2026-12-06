@@ -162,8 +162,10 @@ describe("StatusBar", () => {
         edgeCount={0}
         saved
         schedulerDelayMs={140}
+        voices={3}
       />,
     );
+    expect(screen.getByText("Голосов: 3")).toBeInTheDocument();
     const meter = screen.getByText("Планировщик: 140 мс");
     expect(meter).toHaveAttribute("title", expect.stringContaining("не загрузка CPU"));
     expect(meter.className).toContain("text-amber");

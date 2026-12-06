@@ -524,7 +524,7 @@ export function PatchCanvas({
       </div>
 
       <div
-        className="absolute left-3 top-3"
+        className="absolute bottom-3 right-3"
         onPointerDown={(event) => event.stopPropagation()}
         onWheel={(event) => event.stopPropagation()}
       >
@@ -541,7 +541,7 @@ export function PatchCanvas({
         />
       )}
 
-      <div className="absolute bottom-3 right-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
+      <div className="absolute bottom-3 left-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
         <button
           type="button"
           aria-label="Уменьшить"

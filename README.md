@@ -217,3 +217,15 @@ sounding notes, especially when lowering the limit. The status bar shows the
 maximum scheduling-message delay over the last five seconds; it is **not CPU or
 audio-thread utilisation** and does not detect every audio dropout. Background
 tab throttling can also affect it. Listen while adjusting, and increase gradually.
+
+### Visual monitoring
+
+The status bar reports the approximate number of currently scheduled sounding or
+releasing organ voices across all organs (not audio-node count). The output node
+shows its own spectrum. Add **Спектр**, **Осциллограф**, or **Спектрограмма** from
+the canvas context menu and connect an audio signal to the input; their output
+passes audio through unchanged, and a disconnected output can be used as a tap.
+Use the expand button for a large view and Escape to close it. Multiple active
+visualizers consume additional rendering and audio resources. When a voice is
+stolen, its old sound fades briefly before the new pitch, potentially delaying
+that note by up to 25 ms when there is no scheduling lead time.

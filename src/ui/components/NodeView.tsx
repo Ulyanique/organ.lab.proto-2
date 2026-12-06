@@ -210,7 +210,7 @@ function NodeViewImpl({
             />
           );
         })}
-        {spec.extra === "spectrum" && <Spectrum height={SPECTRUM_H} />}
+        {spec.extra && <Spectrum nodeId={node.id} mode={spec.extra} height={SPECTRUM_H} />}
       </div>
     </div>
   );

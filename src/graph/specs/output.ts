@@ -1,6 +1,22 @@
 import type { NodeSpec } from "../specTypes";
 
 export const OUTPUT_SPECS: readonly NodeSpec[] = [
+  ...(
+    [
+      ["spectrum", "Спектр", "spectrum"],
+      ["scope", "Осциллограф", "waveform"],
+      ["spectrogram", "Спектрограмма", "spectrogram"],
+    ] as const
+  ).map(([type, title, extra]) => ({
+    type,
+    title,
+    category: "Визуализация",
+    width: 220,
+    inputs: [{ name: "звук", type: "audio" as const, multi: true }],
+    outputs: [{ name: "звук", type: "audio" as const }],
+    params: [],
+    extra,
+  })),
   {
     type: "output",
     title: "Выход",

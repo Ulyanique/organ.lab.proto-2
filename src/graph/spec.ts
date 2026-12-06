@@ -65,7 +65,7 @@ export function nodeHeight(spec: NodeSpec): number {
   }
   // No extra padding here: the spectrum is just another grid child, so the gap
   // already separates it from the control above.
-  if (spec.extra === "spectrum") height += SPECTRUM_H;
+  if (spec.extra) height += SPECTRUM_H + (spec.params.length ? CONTROL_GAP : 0);
   return height;
 }
 

@@ -6,6 +6,7 @@ interface StatusBarProps {
   edgeCount: number;
   saved: boolean;
   schedulerDelayMs?: number | null;
+  voices?: number;
   /** Transient message (import result, clipboard failure…). */
   notice?: string | null;
   /** How many nodes are selected (0 hides the hint). */
@@ -21,6 +22,7 @@ export function StatusBar({
   edgeCount,
   saved,
   schedulerDelayMs = null,
+  voices = 0,
   notice = null,
   selectedCount = 0,
 }: StatusBarProps) {
@@ -38,6 +40,9 @@ export function StatusBar({
       </span>
       <span>
         Аккорд <span className="normal-case tracking-[0.06em] text-[#cfcfd6]">{chord}</span>
+      </span>
+      <span title="Примерное число звучащих и затухающих голосов всех органов">
+        Голосов: {voices}
       </span>
       {running && (
         <span

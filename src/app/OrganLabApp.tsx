@@ -270,6 +270,7 @@ export function OrganLabApp() {
         edgeCount={session.graph.edges.length}
         saved={session.saved}
         schedulerDelayMs={status.schedulerDelayMs}
+        voices={status.voices}
         notice={session.notice}
         selectedCount={session.selection.ids.length}
       />

@@ -66,5 +66,5 @@ export interface NodeSpec {
   readonly inputs: readonly PortSpec[];
   readonly outputs: readonly PortSpec[];
   readonly params: readonly ParamSpec[];
-  readonly extra?: "spectrum";
+  readonly extra?: "spectrum" | "waveform" | "spectrogram";
 }

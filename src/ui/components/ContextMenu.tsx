@@ -86,7 +86,7 @@ export function ContextMenu({ request, items, pointer, onAction, onClose }: Cont
       aria-label="Действия"
       tabIndex={-1}
       data-context-menu
-      className="fixed z-50 min-w-[196px] border border-[#33333c] bg-[#0b0b0e]/98 py-1 text-[11px] outline-none backdrop-blur-[2px]"
+      className="fixed z-50 max-h-[calc(100vh-16px)] min-w-[196px] overflow-y-auto border border-[#33333c] bg-[#0b0b0e]/98 py-1 text-[11px] outline-none backdrop-blur-[2px]"
       style={{ left: position.x, top: position.y }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {

@@ -81,7 +81,8 @@ interface Pipe {
 interface Voice {
   /** The note this voice holds; `null` means the pool slot is free. */
   midi: number | null;
-  /** End time the caller asked for; only used to recycle deterministically. */
+  /** Scheduled start and end, including the release tail. */
+  start: number;
   end: number;
   /**
    * Pipe registers. `registers[0]` is always the main set at the written pitch.
@@ -147,7 +148,6 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private bars: readonly number[] = [];
   private barsKey = "";
   private temperamentKey = "";
-  private activeVoices = 0;
   private readonly rng: Rng;
 
   constructor(host: UnitHost, id: string, params: Params, deps: OrganDeps = {}) {
@@ -389,7 +389,17 @@ export class OrganUnit extends Unit implements NoteReceiver {
     chiffGain.connect(panner);
     chiffSource.start();
 
-    return { midi: null, end: 0, registers, envelope, panner, chiffSource, chiffBand, chiffGain };
+    return {
+      midi: null,
+      start: 0,
+      end: 0,
+      registers,
+      envelope,
+      panner,
+      chiffSource,
+      chiffBand,
+      chiffGain,
+    };
   }
 
   /** Resize outside note scheduling; fade retiring voices before disconnecting. */
@@ -418,9 +428,6 @@ export class OrganUnit extends Unit implements NoteReceiver {
       );
       this.retiringVoices.set(voice, timer);
     }
-    this.activeVoices = this.voices.filter(
-      (voice) => voice.midi !== null && voice.end > now,
-    ).length;
   }
 
   private findVoice(midi: number, now: number): Voice {
@@ -437,30 +444,35 @@ export class OrganUnit extends Unit implements NoteReceiver {
   noteOn(midi: number, time: number, duration: number, velocity: number): void {
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const start = Math.max(time, now);
+    const requestedStart = Math.max(time, now);
+    const voice = this.findVoice(midi, now);
+    const busy = voice.midi !== null && voice.end > requestedStart;
+    const fadeSeconds = 0.025;
+    const fadeStart = Math.max(now, requestedStart - fadeSeconds);
+    const start = busy ? Math.max(requestedStart, fadeStart + fadeSeconds) : requestedStart;
     const attack = this.num("attack") * this.rng.range(0.85, 1.15);
     const release = Math.max(MIN_RELEASE, this.num("release"));
     const end = start + Math.max(0.1, duration);
-    // A pipe speaks at one loudness: its wind supply sets it, not how hard a key
-    // was struck. Velocity therefore shapes the *chiff* (a firmer attack opens the
-    // pallet faster) but not the sustained level.
     const peak = 0.62 * (0.55 + 0.45 * velocity);
 
-    const voice = this.findVoice(midi, now);
-    if (voice.midi === midi) {
-      this.activeVoices = Math.max(0, this.activeVoices - 1);
-    } else if (voice.midi !== null) {
-      // Stealing a voice: cut it before retuning, or the pitch bend is audible.
-      voice.envelope.gain.cancelScheduledValues(now);
-      voice.envelope.gain.setTargetAtTime(0, now, 0.01);
-      voice.chiffGain.gain.cancelScheduledValues(now);
-      voice.chiffGain.gain.setTargetAtTime(0, now, 0.01);
+    if (busy) {
+      // Hold the current automation and fade BEFORE retuning. With one voice,
+      // consecutive notes otherwise cut the waveform at a non-zero crossing.
+      for (const gain of [voice.envelope.gain, voice.chiffGain.gain]) {
+        if (typeof gain.cancelAndHoldAtTime === "function") gain.cancelAndHoldAtTime(fadeStart);
+        else {
+          const value = gain.value;
+          gain.cancelScheduledValues(fadeStart);
+          gain.setValueAtTime(value, fadeStart);
+        }
+        // Finish just before the new attack so its automation cannot cancel the fade.
+        gain.linearRampToValueAtTime(0, start - 0.001);
+      }
     }
-    this.activeVoices += 1;
     voice.midi = midi;
+    voice.start = start;
     voice.end = end + release;
-
-    voice.panner.pan.value = this.rng.range(-0.4, 0.4);
+    voice.panner.pan.setValueAtTime(this.rng.range(-0.4, 0.4), start);
     const ensemble = this.num("ensemble");
     const coupler4On = this.num("coupler4") > 0.5;
     const coupler16On = this.num("coupler16") > 0.5;
@@ -568,8 +580,15 @@ export class OrganUnit extends Unit implements NoteReceiver {
     );
   }
 
-  override customLevel(): number {
-    return Math.min(1, this.activeVoices / 4);
+  /** Approximate voices whose scheduled attack or release is currently audible. */
+  activeVoiceCount(now = this.ctx.currentTime): number {
+    return this.voices.filter(
+      (voice) => voice.midi !== null && voice.start <= now && now < voice.end,
+    ).length;
+  }
+
+  override customLevel(now = this.ctx.currentTime): number {
+    return Math.min(1, this.activeVoiceCount(now) / 4);
   }
 
   override dispose(): void {

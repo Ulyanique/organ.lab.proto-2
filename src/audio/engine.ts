@@ -20,6 +20,8 @@ import { HarmonyUnit } from "./generators/harmony";
 import { KeyUnit } from "./generators/key";
 import { SOUND_FACTORY } from "./units";
 import { OutputUnit } from "./units/output";
+import { OrganUnit } from "./units/organ";
+import { VisualizerUnit } from "./units/visualizer";
 import type { Unit } from "./unit";
 import { type UnitHost } from "./unit";
 import type { EngineStatus } from "./types";
@@ -234,7 +236,11 @@ export class Engine implements UnitHost {
     return best;
   }
 
-  getAnalyser(): AnalyserNode | null {
+  getAnalyser(nodeId?: string): AnalyserNode | null {
+    if (nodeId) {
+      const unit = this.runtime.units.get(nodeId);
+      return unit instanceof OutputUnit || unit instanceof VisualizerUnit ? unit.analyser : null;
+    }
     for (const unit of this.runtime.units.values()) {
       if (unit instanceof OutputUnit) return unit.analyser;
     }
@@ -296,7 +302,12 @@ export class Engine implements UnitHost {
       elapsed: now,
       key: `${NOTE_NAMES[context.root]} ${context.modeName.toLowerCase()}`,
       chord,
-      voices: units.filter((u) => u.input !== undefined).length,
+      voices: this.isRunning
+        ? units.reduce(
+            (count, unit) => count + (unit instanceof OrganUnit ? unit.activeVoiceCount(now) : 0),
+            0,
+          )
+        : 0,
       schedulerDelayMs:
         this.isRunning && freshDelays.length
           ? Math.round(Math.max(...freshDelays.map((sample) => sample.delay)))
