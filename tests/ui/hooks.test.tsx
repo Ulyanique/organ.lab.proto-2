@@ -81,6 +81,7 @@ describe("useEngineStatus", () => {
       chord: "Dm",
       voices: 1,
       schedulerDelayMs: null,
+      schedulerWarning: false,
     };
     const source = { running: true, status: () => ({ ...status }) };
     const { result } = renderHook(() => useEngineStatus(source, 100));
@@ -89,6 +90,34 @@ describe("useEngineStatus", () => {
     });
     expect(result.current.elapsed).toBe(12);
     expect(result.current.chord).toBe("Dm");
+    vi.useRealTimers();
+  });
+
+  it("updates when the warning changes even if the maximum delay is unchanged", () => {
+    vi.useFakeTimers();
+    let warning = false;
+    const source = {
+      running: true,
+      status: (): EngineStatus => ({
+        running: true,
+        elapsed: 1,
+        key: "D",
+        chord: "Dm",
+        voices: 1,
+        schedulerDelayMs: 150,
+        schedulerWarning: warning,
+      }),
+    };
+    const { result } = renderHook(() => useEngineStatus(source, 100));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.schedulerWarning).toBe(false);
+    warning = true;
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.schedulerWarning).toBe(true);
     vi.useRealTimers();
   });
 
@@ -103,6 +132,7 @@ describe("useEngineStatus", () => {
         chord: "—",
         voices: 0,
         schedulerDelayMs: null,
+        schedulerWarning: false,
       }),
     };
     const { result } = renderHook(() => useEngineStatus(source, 100));

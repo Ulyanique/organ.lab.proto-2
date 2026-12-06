@@ -97,6 +97,40 @@ describe("Engine graph mirroring", () => {
 });
 
 describe("Engine telemetry", () => {
+  it("reports repeated scheduler episodes and resets on stop and restart", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(100_000);
+    const worker = {
+      onmessage: null as ((event: { data: number }) => void) | null,
+      onerror: null,
+      postMessage: vi.fn(),
+      terminate: vi.fn(),
+    };
+    vi.stubGlobal(
+      "Worker",
+      vi.fn(function () {
+        return worker;
+      }),
+    );
+    vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() });
+    try {
+      await engine.start();
+      for (let i = 0; i < 3; i++) {
+        worker.onmessage?.({ data: Date.now() - 120 });
+        if (i < 2) vi.advanceTimersByTime(600);
+      }
+      expect(engine.status()).toMatchObject({ schedulerDelayMs: 120, schedulerWarning: true });
+      engine.stop();
+      expect(engine.status()).toMatchObject({ schedulerDelayMs: null, schedulerWarning: false });
+      await engine.start();
+      expect(engine.status()).toMatchObject({ schedulerDelayMs: null, schedulerWarning: false });
+    } finally {
+      engine.stop();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("reports levels before and after the master bus", async () => {
     expect(engine.outputDiagnostics()).toBeNull();
     await engine.start();

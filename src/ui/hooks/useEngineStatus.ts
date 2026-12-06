@@ -8,6 +8,7 @@ export const EMPTY_STATUS: EngineStatus = {
   chord: "—",
   voices: 0,
   schedulerDelayMs: null,
+  schedulerWarning: false,
 };
 
 export interface StatusSource {
@@ -21,7 +22,8 @@ const sameStatus = (a: EngineStatus, b: EngineStatus) =>
   a.key === b.key &&
   a.chord === b.chord &&
   a.voices === b.voices &&
-  a.schedulerDelayMs === b.schedulerDelayMs;
+  a.schedulerDelayMs === b.schedulerDelayMs &&
+  a.schedulerWarning === b.schedulerWarning;
 
 /**
  * Poll engine telemetry at a human-visible rate (4 Hz) instead of per frame,

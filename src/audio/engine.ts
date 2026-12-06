@@ -14,6 +14,11 @@ import { NOTE_NAMES, Transport, defaultCtx, type MusicCtx, type Win } from "../c
 import type { Graph, NodeData } from "../graph/types";
 
 import { createTicker, type Ticker } from "./clockWorker";
+import {
+  SCHEDULER_WINDOW_MS,
+  summarizeScheduler,
+  type SchedulerSample,
+} from "./schedulerTelemetry";
 import { reconcile, isContextSource, type Reconciliation } from "./reconcile";
 import { GENERATOR_FACTORY } from "./generators";
 import { HarmonyUnit } from "./generators/harmony";
@@ -55,7 +60,7 @@ export class Engine implements UnitHost {
   private ticker: Ticker | null = null;
   private stopTimeout: number | undefined;
   private isRunning = false;
-  private readonly schedulerDelays: { time: number; delay: number }[] = [];
+  private readonly schedulerDelays: SchedulerSample[] = [];
 
   /* ── UnitHost ── */
 
@@ -101,7 +106,10 @@ export class Engine implements UnitHost {
       if (!this.isRunning) return;
       const time = Date.now();
       this.schedulerDelays.push({ time, delay });
-      while (this.schedulerDelays.length && this.schedulerDelays[0].time < time - 5000)
+      while (
+        this.schedulerDelays.length &&
+        this.schedulerDelays[0].time < time - SCHEDULER_WINDOW_MS
+      )
         this.schedulerDelays.shift();
       this.tick();
     });
@@ -281,6 +289,7 @@ export class Engine implements UnitHost {
         chord: "—",
         voices: 0,
         schedulerDelayMs: null,
+        schedulerWarning: false,
       };
     }
     const now = this.ctxInternal.currentTime;
@@ -298,7 +307,7 @@ export class Engine implements UnitHost {
       chord = context.chordAt(0).name;
     }
 
-    const freshDelays = this.schedulerDelays.filter((sample) => sample.time >= Date.now() - 5000);
+    const scheduler = summarizeScheduler(this.schedulerDelays, Date.now());
 
     return {
       running: this.isRunning,
@@ -311,10 +320,8 @@ export class Engine implements UnitHost {
             0,
           )
         : 0,
-      schedulerDelayMs:
-        this.isRunning && freshDelays.length
-          ? Math.round(Math.max(...freshDelays.map((sample) => sample.delay)))
-          : null,
+      schedulerDelayMs: this.isRunning ? scheduler.maxMs : null,
+      schedulerWarning: this.isRunning && scheduler.warning,
     };
   }
 }

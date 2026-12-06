@@ -216,7 +216,12 @@ that cost further. Reduce it if playback clicks or drops out. Changes can affect
 sounding notes, especially when lowering the limit. The status bar shows the
 maximum scheduling-message delay over the last five seconds; it is **not CPU or
 audio-thread utilisation** and does not detect every audio dropout. Background
-tab throttling can also affect it. Listen while adjusting, and increase gradually.
+tab throttling can also affect it. A warning appears after at least three
+separate late-delivery episodes of 100 ms or more in a five-second window, with
+bursts less than 500 ms apart grouped as one episode. It clears when those
+samples age out or playback stops. This heuristic does not directly measure
+CPU, audio-thread underruns, or a stalled worker timer, and short spikes may not
+be audible. Listen while adjusting, and increase gradually.
 
 ### Visual monitoring
 

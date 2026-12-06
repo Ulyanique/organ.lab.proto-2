@@ -172,6 +172,16 @@ describe("StatusBar", () => {
     expect(meter.className).toContain("text-amber");
   });
 
+  it("announces repeated scheduler delays only while running", () => {
+    const props = { keyName: "D", chord: "Dm", nodeCount: 1, edgeCount: 0, saved: true };
+    const { rerender } = render(<StatusBar {...props} running schedulerWarning />);
+    const warning = screen.getByText("Повторяются задержки планировщика");
+    expect(warning).toHaveAttribute("aria-live", "polite");
+    expect(warning).toHaveAttribute("title", expect.stringContaining("не загрузка CPU"));
+    rerender(<StatusBar {...props} running={false} schedulerWarning />);
+    expect(screen.queryByText("Повторяются задержки планировщика")).not.toBeInTheDocument();
+  });
+
   it("shows the saving indicator when unsaved", () => {
     render(
       <StatusBar running={false} keyName="—" chord="—" nodeCount={0} edgeCount={0} saved={false} />,

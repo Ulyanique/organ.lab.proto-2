@@ -84,6 +84,12 @@ try {
   await page.waitForTimeout(1000);
   const scheduler = await page.getByText(/^Планировщик:/).textContent();
   assert.match(scheduler, /\d+ мс/, "scheduler delay should be displayed while running");
+  assert.equal(
+    typeof (await page.evaluate(
+      async () => (await import("/src/audio/engine.ts")).engine.status().schedulerWarning,
+    )),
+    "boolean",
+  );
   assert(
     (
       await page.evaluate(async () =>

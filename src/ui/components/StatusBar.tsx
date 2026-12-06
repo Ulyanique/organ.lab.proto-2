@@ -6,6 +6,7 @@ interface StatusBarProps {
   edgeCount: number;
   saved: boolean;
   schedulerDelayMs?: number | null;
+  schedulerWarning?: boolean;
   voices?: number;
   /** Transient message (import result, clipboard failure…). */
   notice?: string | null;
@@ -22,6 +23,7 @@ export function StatusBar({
   edgeCount,
   saved,
   schedulerDelayMs = null,
+  schedulerWarning = false,
   voices = 0,
   notice = null,
   selectedCount = 0,
@@ -52,6 +54,13 @@ export function StatusBar({
           Планировщик: {schedulerDelayMs === null ? "—" : `${schedulerDelayMs} мс`}
         </span>
       )}
+      <span
+        aria-live="polite"
+        className="normal-case tracking-normal text-amber-400"
+        title="За 5 секунд обнаружены три или более эпизода задержек от 100 мс, разделённые промежутками не менее 500 мс. Это эвристика задержек основного потока, а не загрузка CPU или аудиопотока; она не обнаруживает все щелчки и выпадения. Попробуйте уменьшить число голосов или визуализаторов."
+      >
+        {running && schedulerWarning ? "Повторяются задержки планировщика" : ""}
+      </span>
       {selectedCount > 0 && (
         <span className="normal-case tracking-normal text-[#9a9aa4]">
           Выбрано {selectedCount} · Del — удалить, ↑↓←→ — сдвиг
