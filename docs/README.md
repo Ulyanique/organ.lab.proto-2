@@ -39,6 +39,8 @@
 | [`organ-proto-2-link-codec-2026-12-05.md`](./exchange/organ-proto-2-link-codec-2026-12-05.md)           | Транспорт ссылок `lz:`: LZSS + base64url, обратная совместимость     | proto-1, `parts.*`, `mat.*` |
 | [`organ-proto-2-patch-schema-2026-12-05.md`](./exchange/organ-proto-2-patch-schema-2026-12-05.md)       | Новые параметры узла: копулы органа (4′ / 16′) и модель гармонии     | proto-1, `parts.*`, `mat.*` |
 
+| [`organ-proto-2-polyphony-2026-12-06.md`](./exchange/organ-proto-2-polyphony-2026-12-06.md) | Настраиваемая полифония органа (пока только в репозитории) | proto-1, `parts.*`, `mat.*` |
+
 ## Инфраструктура
 
 | Документ                         | Что внутри                                                            |

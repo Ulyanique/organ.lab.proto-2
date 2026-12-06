@@ -53,6 +53,7 @@ export class Engine implements UnitHost {
   private ticker: Ticker | null = null;
   private stopTimeout: number | undefined;
   private isRunning = false;
+  private readonly schedulerDelays: { time: number; delay: number }[] = [];
 
   /* ── UnitHost ── */
 
@@ -93,7 +94,15 @@ export class Engine implements UnitHost {
     master.gain.setValueAtTime(master.gain.value, now);
     master.gain.linearRampToValueAtTime(1, now + START_FADE_SECONDS);
     this.isRunning = true;
-    this.ticker ??= createTicker(TICK_MS, () => this.tick());
+    this.schedulerDelays.length = 0;
+    this.ticker ??= createTicker(TICK_MS, (delay) => {
+      if (!this.isRunning) return;
+      const time = Date.now();
+      this.schedulerDelays.push({ time, delay });
+      while (this.schedulerDelays.length && this.schedulerDelays[0].time < time - 5000)
+        this.schedulerDelays.shift();
+      this.tick();
+    });
     this.ticker.start();
     this.tick();
   }
@@ -256,7 +265,14 @@ export class Engine implements UnitHost {
 
   status(): EngineStatus {
     if (!this.ctxInternal) {
-      return { running: false, elapsed: 0, key: "—", chord: "—", voices: 0 };
+      return {
+        running: false,
+        elapsed: 0,
+        key: "—",
+        chord: "—",
+        voices: 0,
+        schedulerDelayMs: null,
+      };
     }
     const now = this.ctxInternal.currentTime;
     const units = [...this.runtime.units.values()];
@@ -273,12 +289,18 @@ export class Engine implements UnitHost {
       chord = context.chordAt(0).name;
     }
 
+    const freshDelays = this.schedulerDelays.filter((sample) => sample.time >= Date.now() - 5000);
+
     return {
       running: this.isRunning,
       elapsed: now,
       key: `${NOTE_NAMES[context.root]} ${context.modeName.toLowerCase()}`,
       chord,
       voices: units.filter((u) => u.input !== undefined).length,
+      schedulerDelayMs:
+        this.isRunning && freshDelays.length
+          ? Math.round(Math.max(...freshDelays.map((sample) => sample.delay)))
+          : null,
     };
   }
 }

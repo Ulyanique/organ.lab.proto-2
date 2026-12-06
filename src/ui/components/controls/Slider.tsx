@@ -82,6 +82,7 @@ export function Slider({ spec, value, onChange }: SliderProps) {
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
+          event.stopPropagation();
           const direction = event.key === "ArrowRight" ? 1 : -1;
           const delta = spec.step ?? (spec.max - spec.min) / 100;
           onChange(clamp(value + direction * delta, spec.min, spec.max));

@@ -45,6 +45,16 @@ export const SOUND_SPECS: readonly NodeSpec[] = [
         touch: { preset: CUSTOM_PRESET },
       },
       {
+        kind: "slider",
+        key: "polyphony",
+        label: "Голоса органа",
+        min: 1,
+        max: 24,
+        def: 8,
+        step: 1,
+        dec: 0,
+      },
+      {
         kind: "choice",
         key: "temperament",
         label: "Строй",

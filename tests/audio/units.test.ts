@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installFakeAudioContext,
   type FakeAudioContext,
@@ -55,6 +55,61 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.noteOn(60, 1, 1, 0.5);
     expect(fake.createOscillator.mock.calls.length).toBe(1 + 8 * HARMONICS.length);
     expect(organ.ranks).toBe(HARMONICS.length);
+    organ.dispose();
+  });
+
+  it("resizes polyphony, fades removed voices, and cleans up on disposal", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 2 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 2 * HARMONICS.length);
+      organ.noteOn(60, 0, 4, 1);
+      organ.noteOn(64, 0, 4, 1);
+      const removedEnvelope = organ.envelopeFor(64)!;
+      organ.setParams({ ...defaultParams("organ"), polyphony: 1 });
+      expect(organ.sounding).toBe(1);
+      expect(removedEnvelope.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.06);
+      expect(vi.getTimerCount()).toBe(1);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 3 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * HARMONICS.length);
+      organ.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(
+        fake.createOscillator.mock.results.every(
+          (r) => (r.value as FakeOscillator).stop.mock.calls.length === 1,
+        ),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases faded voices after resizing without disposing the whole organ", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 2 });
+      const oscillators = fake.createOscillator.mock.results.map(
+        (result) => result.value as FakeOscillator,
+      );
+      organ.setParams({ ...defaultParams("organ"), polyphony: 1 });
+      expect(oscillators.every((osc) => osc.stop.mock.calls.length === 0)).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(oscillators.filter((osc) => osc.stop.mock.calls.length === 1)).toHaveLength(
+        HARMONICS.length,
+      );
+      organ.noteOn(60, 0, 1, 0.8);
+      expect(organ.sounding).toBe(1);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clamps invalid and excessive polyphony", () => {
+    const organ = make({ polyphony: -100 });
+    expect(fake.createOscillator).toHaveBeenCalledTimes(1 + HARMONICS.length);
+    organ.setParams({ ...defaultParams("organ"), polyphony: 100 });
+    expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 24 * HARMONICS.length);
     organ.dispose();
   });
 

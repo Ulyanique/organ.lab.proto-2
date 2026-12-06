@@ -183,7 +183,7 @@ function NodeViewImpl({
               <Slider
                 key={param.key}
                 spec={param}
-                value={value as number}
+                value={typeof value === "number" ? value : param.def}
                 onChange={(next) => onParamsChange(node.id, { [param.key]: next })}
               />
             );

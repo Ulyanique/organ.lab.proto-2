@@ -106,7 +106,7 @@ export function ContextMenu({ request, items, pointer, onAction, onClose }: Cont
     >
       {items.map((item, index) => {
         if (item.kind === "separator") {
-          return <div key={item.id} className="my-1 h-px bg-[#24242b]" />;
+          return <div key={`separator-${index}`} className="my-1 h-px bg-[#24242b]" />;
         }
         if (item.kind === "heading") {
           return (

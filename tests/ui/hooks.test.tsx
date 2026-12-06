@@ -74,7 +74,14 @@ describe("usePatchHistory", () => {
 describe("useEngineStatus", () => {
   it("polls the engine and floors elapsed time", () => {
     vi.useFakeTimers();
-    const status: EngineStatus = { running: true, elapsed: 12.9, key: "D", chord: "Dm", voices: 1 };
+    const status: EngineStatus = {
+      running: true,
+      elapsed: 12.9,
+      key: "D",
+      chord: "Dm",
+      voices: 1,
+      schedulerDelayMs: null,
+    };
     const source = { running: true, status: () => ({ ...status }) };
     const { result } = renderHook(() => useEngineStatus(source, 100));
     act(() => {
@@ -89,7 +96,14 @@ describe("useEngineStatus", () => {
     vi.useFakeTimers();
     const source = {
       running: false,
-      status: () => ({ running: false, elapsed: 0, key: "—", chord: "—", voices: 0 }),
+      status: () => ({
+        running: false,
+        elapsed: 0,
+        key: "—",
+        chord: "—",
+        voices: 0,
+        schedulerDelayMs: null,
+      }),
     };
     const { result } = renderHook(() => useEngineStatus(source, 100));
     const first = result.current;

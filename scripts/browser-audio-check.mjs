@@ -62,6 +62,40 @@ try {
   await page.getByRole("button", { name: /Запуск/ }).click();
   await page.getByRole("button", { name: /Стоп/ }).waitFor();
 
+  // The control is per organ and changing it while playing must preserve output.
+  const voices = page.getByRole("slider", { name: "Голоса органа" }).first();
+  assert.equal(await voices.getAttribute("aria-valuenow"), "8");
+  await voices.focus();
+  await voices.press("ArrowRight");
+  await voices.press("ArrowRight");
+  assert.equal(await voices.getAttribute("aria-valuenow"), "10");
+  await page.waitForTimeout(600);
+  const storedVoices = await page.evaluate(() => {
+    const doc = JSON.parse(localStorage.getItem("organum-infinitum:v2"));
+    return doc.graph.nodes.find((node) => node.type === "organ").params.polyphony;
+  });
+  assert.equal(storedVoices, 10, "polyphony must be saved with the patch");
+  await voices.press("ArrowLeft");
+  await voices.press("ArrowLeft");
+  assert.equal(await voices.getAttribute("aria-valuenow"), "8");
+  await page.waitForTimeout(1000);
+  const scheduler = await page.getByText(/^Планировщик:/).textContent();
+  assert.match(scheduler, /\d+ мс/, "scheduler delay should be displayed while running");
+  assert(
+    (
+      await page.evaluate(async () =>
+        (await import("/src/audio/engine.ts")).engine.outputDiagnostics(),
+      )
+    ).output > 0.0001,
+    "output is silent after changing polyphony",
+  );
+  // Adding nodes remains possible without a permanent sidebar.
+  const before = await page.locator("[data-node-id]").count();
+  await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
+  await page.getByRole("menuitem", { name: "Фильтр", exact: true }).click();
+  assert.equal(await page.locator("[data-node-id]").count(), before + 1);
+  console.log("PASS: polyphony control, persistence and canvas menu");
+
   for (const name of ["Крипта", "Ночная служба", "Бездна"]) {
     await page.getByRole("button", { name, exact: true }).click();
     // The context is imported from the running app, not a mocked AudioContext.

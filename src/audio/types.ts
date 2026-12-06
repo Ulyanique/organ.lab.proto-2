@@ -8,6 +8,8 @@ export interface EngineStatus {
   chord: string;
   /** Currently sounding voices (best-effort). */
   voices: number;
+  /** Maximum main-thread scheduler delay in the last five seconds, not CPU usage. */
+  schedulerDelayMs: number | null;
 }
 
 /** A beat/time transport (implemented by {@link Transport} and by clocks). */

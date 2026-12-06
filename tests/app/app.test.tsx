@@ -21,6 +21,12 @@ beforeEach(() => {
   );
 });
 
+async function addFromCanvas(name: string) {
+  const canvas = document.querySelector("[data-bg]") as HTMLElement;
+  fireEvent.contextMenu(canvas, { clientX: 200, clientY: 200 });
+  await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name }));
+}
+
 describe("OrganLabApp", () => {
   it("renders the shell with a preset loaded", () => {
     render(<OrganLabApp />);
@@ -45,11 +51,11 @@ describe("OrganLabApp", () => {
     expect(screen.getByRole("button", { name: "Крипта" })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("adds a node from the palette", async () => {
+  it("adds a node from the canvas menu", async () => {
     render(<OrganLabApp />);
     const before = screen.getAllByText(/Узлов \d+/)[0].textContent;
     // The palette button is the one whose text is exactly the node title.
-    await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+    await addFromCanvas("Фильтр");
     const after = screen.getAllByText(/Узлов \d+/)[0].textContent;
     expect(after).not.toBe(before);
   });
@@ -103,7 +109,7 @@ describe("OrganLabApp", () => {
     render(<OrganLabApp />);
     const count = () => Number(/Узлов (\d+)/.exec(screen.getByText(/Узлов \d+/).textContent)![1]);
     const initial = count();
-    await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+    await addFromCanvas("Фильтр");
     expect(count()).toBe(initial + 1);
     act(() => {
       fireEvent.keyDown(window, { key: "z", ctrlKey: true });
@@ -540,39 +546,18 @@ describe("OrganLabApp", () => {
       }));
     };
 
-    it("folds the node rail into a drawer on a phone", async () => {
+    it("does not show the node rail on a phone", () => {
       withWidth(390);
       render(<OrganLabApp />);
-      // No permanent catalogue column...
       expect(screen.queryByRole("complementary")).toBeNull();
-      // ...but a trigger, and the catalogue behind it.
-      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
-      expect(screen.getByRole("complementary", { name: "Каталог узлов" })).toBeInTheDocument();
-    });
-
-    it("closes the drawer after adding a node from it", async () => {
-      withWidth(390);
-      render(<OrganLabApp />);
-      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
-      const drawer = screen.getByRole("complementary", { name: "Каталог узлов" });
-      await userEvent.click(within(drawer).getByRole("button", { name: /^Фильтр/ }));
-      expect(screen.queryByRole("complementary", { name: "Каталог узлов" })).toBeNull();
-    });
-
-    it("keeps the permanent rail on a desktop", () => {
-      withWidth(1440);
-      render(<OrganLabApp />);
-      expect(screen.getByRole("complementary")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Каталог узлов" })).toBeNull();
     });
 
-    it("drops mouse-only hints on a touch device", async () => {
-      withWidth(390);
+    it("does not show the node rail on a desktop", () => {
+      withWidth(1440);
       render(<OrganLabApp />);
-      await userEvent.click(screen.getByRole("button", { name: "Каталог узлов" }));
-      const drawer = screen.getByRole("complementary", { name: "Каталог узлов" });
-      expect(within(drawer).queryByText(/Колесо — масштаб/)).toBeNull();
-      expect(within(drawer).getByText(/Щипок — масштаб/)).toBeInTheDocument();
+      expect(screen.queryByRole("complementary")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Каталог узлов" })).toBeNull();
     });
   });
 
@@ -649,7 +634,7 @@ describe("OrganLabApp", () => {
       await userEvent.click(screen.getByRole("button", { name: "Закрыть библиотеку" }));
 
       const before = countNodes();
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await addFromCanvas("Фильтр");
       await waitFor(() => expect(countNodes()).toBe(before + 1));
 
       await openLibrary();
@@ -761,7 +746,7 @@ describe("OrganLabApp", () => {
     it("enables undo after an edit and names the step in the tooltip", async () => {
       render(<OrganLabApp />);
       const before = nodeEls().length;
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await addFromCanvas("Фильтр");
 
       const undo = await screen.findByRole("button", { name: "Отменить: Добавлен «Фильтр»" });
       expect(undo).toBeEnabled();
@@ -773,8 +758,8 @@ describe("OrganLabApp", () => {
     it("lists history steps, newest first, and runs undo from the panel", async () => {
       render(<OrganLabApp />);
       const before = nodeEls().length;
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
-      await userEvent.click(screen.getByRole("button", { name: /^Эхо/ }));
+      await addFromCanvas("Фильтр");
+      await addFromCanvas("Эхо");
 
       const panel = await openHistory();
       const items = Array.from(panel.querySelectorAll("li"));
@@ -829,7 +814,7 @@ describe("OrganLabApp", () => {
 
     it("offers the named step in the command palette", async () => {
       render(<OrganLabApp />);
-      await userEvent.click(screen.getByRole("button", { name: /^Фильтр/ }));
+      await addFromCanvas("Фильтр");
 
       act(() => {
         fireEvent.keyDown(window, { key: "k", ctrlKey: true });

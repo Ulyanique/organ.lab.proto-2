@@ -12,8 +12,8 @@ and a cathedral-sized reverb — then press **Запуск** and listen to it ev
   long-press on a touch screen. Menus are data-driven, keyboard-navigable and share one action
   dispatcher with the command palette.
 
-- **Adapts to the device.** Wide screens keep the node rail; compact ones fold it into a
-  drawer. Coarse pointers get 44 px hit targets without fatter chrome, the canvas supports
+- **Adapts to the device.** Nodes are added from the canvas context menu (right-click or
+  long-press). Coarse pointers get 44 px hit targets without fatter chrome, the canvas supports
   pinch-zoom, and hints switch from "wheel" to "pinch" automatically.
 
 - **Developer ergonomics.** `npm run where <node|parameter>` resolves a name to the exact
@@ -207,3 +207,13 @@ up. Current measurement is ~96% lines.
 ## License
 
 [MIT](./LICENSE) © Ulyanique
+
+### Polyphony and audio stability
+
+Each Organ node has a **Голоса органа** control from 1 to 24 (default 8), saved
+with the patch. Increasing it creates more oscillators; enabled couplers increase
+that cost further. Reduce it if playback clicks or drops out. Changes can affect
+sounding notes, especially when lowering the limit. The status bar shows the
+maximum scheduling-message delay over the last five seconds; it is **not CPU or
+audio-thread utilisation** and does not detect every audio dropout. Background
+tab throttling can also affect it. Listen while adjusting, and increase gradually.

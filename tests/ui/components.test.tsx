@@ -152,6 +152,23 @@ describe("StatusBar", () => {
     expect(screen.getByText("сохранено")).toBeInTheDocument();
   });
 
+  it("shows scheduler delay without claiming it is CPU utilisation", () => {
+    render(
+      <StatusBar
+        running
+        keyName="D"
+        chord="Dm"
+        nodeCount={1}
+        edgeCount={0}
+        saved
+        schedulerDelayMs={140}
+      />,
+    );
+    const meter = screen.getByText("Планировщик: 140 мс");
+    expect(meter).toHaveAttribute("title", expect.stringContaining("не загрузка CPU"));
+    expect(meter.className).toContain("text-amber");
+  });
+
   it("shows the saving indicator when unsaved", () => {
     render(
       <StatusBar running={false} keyName="—" chord="—" nodeCount={0} edgeCount={0} saved={false} />,

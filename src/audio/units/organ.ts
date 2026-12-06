@@ -112,7 +112,9 @@ export interface OrganDeps {
 const MIN_RELEASE = 0.05;
 
 /** Limit per-organ polyphony to keep the audio render thread responsive. */
-const MAX_POOL = 8;
+const DEFAULT_POOL = 8;
+const MAX_POOL = 24;
+const VOICE_FADE_SECONDS = 0.06;
 
 /**
  * A small preallocated voice pool avoids graph construction during note
@@ -141,6 +143,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
   private readonly makeup: GainNode;
   private readonly waves: PeriodicWave[];
   private voices: Voice[] = [];
+  private readonly retiringVoices = new Map<Voice, number>();
   private bars: readonly number[] = [];
   private barsKey = "";
   private temperamentKey = "";
@@ -190,12 +193,12 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.lfo.start();
 
     this.output = this.levelNode;
-    while (this.voices.length < MAX_POOL) this.voices.push(this.createVoice());
     this.onParams();
   }
 
   protected override onParams(): void {
     const now = this.ctx.currentTime;
+    this.resizePool(now);
     this.levelNode.gain.setTargetAtTime(this.num("level"), now, 0.05);
     this.tone.frequency.setTargetAtTime(this.num("tone"), now, 0.05);
     // Swell: a shared expression level. `velocity` no longer touches a pipe's
@@ -389,6 +392,37 @@ export class OrganUnit extends Unit implements NoteReceiver {
     return { midi: null, end: 0, registers, envelope, panner, chiffSource, chiffBand, chiffGain };
   }
 
+  /** Resize outside note scheduling; fade retiring voices before disconnecting. */
+  private resizePool(now: number): void {
+    const raw = this.params.polyphony;
+    const limit =
+      typeof raw === "number" && Number.isFinite(raw)
+        ? Math.max(1, Math.min(MAX_POOL, Math.round(raw)))
+        : DEFAULT_POOL;
+    while (this.voices.length < limit) this.voices.push(this.createVoice());
+    while (this.voices.length > limit) {
+      const idle = this.voices.findIndex((voice) => voice.midi === null || voice.end <= now);
+      const index = idle >= 0 ? idle : this.voices.length - 1;
+      const [voice] = this.voices.splice(index, 1);
+      for (const param of [voice.envelope.gain, voice.chiffGain.gain]) {
+        param.cancelScheduledValues(now);
+        param.setValueAtTime(param.value, now);
+        param.linearRampToValueAtTime(0, now + VOICE_FADE_SECONDS);
+      }
+      const timer = window.setTimeout(
+        () => {
+          this.retiringVoices.delete(voice);
+          this.disposeVoice(voice);
+        },
+        VOICE_FADE_SECONDS * 1000 + 30,
+      );
+      this.retiringVoices.set(voice, timer);
+    }
+    this.activeVoices = this.voices.filter(
+      (voice) => voice.midi !== null && voice.end > now,
+    ).length;
+  }
+
   private findVoice(midi: number, now: number): Voice {
     // Reuse the voice already holding this pitch: a re-triggered note must not
     // stack a second pipe rank on top of the first.
@@ -544,39 +578,45 @@ export class OrganUnit extends Unit implements NoteReceiver {
     } catch {
       /* already stopped */
     }
-    for (const voice of this.voices) {
-      for (const register of voice.registers) {
-        for (const pipe of register) {
-          try {
-            this.vibratoDepth.disconnect(pipe.osc.detune);
-          } catch {
-            /* already disconnected */
-          }
-          try {
-            pipe.osc.stop();
-          } catch {
-            /* already stopped */
-          }
-          pipe.osc.disconnect();
-          pipe.gain.disconnect();
-        }
-      }
-      try {
-        voice.chiffSource.stop();
-      } catch {
-        /* already stopped */
-      }
-      voice.chiffSource.disconnect();
-      voice.chiffBand.disconnect();
-      voice.chiffGain.disconnect();
-      voice.envelope.disconnect();
-      voice.panner.disconnect();
+    for (const voice of this.voices) this.disposeVoice(voice);
+    for (const [voice, timer] of this.retiringVoices) {
+      window.clearTimeout(timer);
+      this.disposeVoice(voice);
     }
+    this.retiringVoices.clear();
     this.voices = [];
     this.swell.disconnect();
     this.wind.disconnect();
     this.makeup.disconnect();
     this.bus.disconnect();
     this.levelNode.disconnect();
+  }
+  private disposeVoice(voice: Voice): void {
+    for (const register of voice.registers) {
+      for (const pipe of register) {
+        try {
+          this.vibratoDepth.disconnect(pipe.osc.detune);
+        } catch {
+          /* already disconnected */
+        }
+        try {
+          pipe.osc.stop();
+        } catch {
+          /* already stopped */
+        }
+        pipe.osc.disconnect();
+        pipe.gain.disconnect();
+      }
+    }
+    try {
+      voice.chiffSource.stop();
+    } catch {
+      /* already stopped */
+    }
+    voice.chiffSource.disconnect();
+    voice.chiffBand.disconnect();
+    voice.chiffGain.disconnect();
+    voice.envelope.disconnect();
+    voice.panner.disconnect();
   }
 }
