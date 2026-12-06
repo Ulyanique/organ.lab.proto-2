@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { OrganLabApp } from "../../src/app/OrganLabApp";
+import { engine } from "../../src/audio/engine";
 import { CURRENT_STORAGE_KEY } from "../../src/graph/persistence";
 import { installFakeAudioContext } from "../fakes/audioContext";
 import { goldenJson } from "../fixtures/labs-patch-golden";
@@ -51,6 +52,21 @@ describe("OrganLabApp", () => {
     await waitFor(() => expect(screen.getByText("■ Стоп")).toBeInTheDocument());
     await userEvent.click(screen.getByRole("button", { name: /Стоп/ }));
     await waitFor(() => expect(screen.getByText("▶ Запуск")).toBeInTheDocument());
+  });
+
+  it("reports audio startup errors instead of silently failing", async () => {
+    const toggle = vi.spyOn(engine, "toggle").mockRejectedValueOnce(new Error("audio blocked"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<OrganLabApp />);
+      await userEvent.click(screen.getByRole("button", { name: /Запуск/ }));
+      expect(screen.getByRole("status")).toHaveTextContent("Не удалось запустить звук");
+      expect(screen.getByRole("button", { name: /Запуск/ })).toBeInTheDocument();
+      expect(log).toHaveBeenCalled();
+    } finally {
+      toggle.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it("toggles with the space bar", async () => {

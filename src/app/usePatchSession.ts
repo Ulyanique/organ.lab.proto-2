@@ -54,6 +54,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   );
   const [running, setRunning] = useState(false);
   const [saved, setSaved] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
   const hasMounted = useRef(false);
 
   const status = useEngineStatus(engine);
@@ -85,8 +86,14 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   }, [graph.nodes, viewport]);
 
   const toggleTransport = useCallback(async () => {
-    const nowRunning = await engine.toggle();
-    setRunning(nowRunning);
+    try {
+      const nowRunning = await engine.toggle();
+      setRunning(nowRunning);
+    } catch (error) {
+      console.error("[audio] failed to start", error);
+      setRunning(engine.running);
+      setNotice("Не удалось запустить звук. Проверьте настройки браузера и консоль.");
+    }
   }, []);
 
   const selectPreset = useCallback(
@@ -357,7 +364,6 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [commitLibrary, library],
   );
 
-  const [notice, setNotice] = useState<string | null>(null);
   const flashNotice = useCallback((message: string) => setNotice(message), []);
   useEffect(() => {
     if (!notice) return;

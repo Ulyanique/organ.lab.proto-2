@@ -26,7 +26,6 @@ export function createTicker(periodMs: number, onTick: () => void): Ticker {
 
   const stopWorker = () => {
     if (worker) {
-      worker.postMessage("stop");
       worker.terminate();
       worker = null;
     }
@@ -35,14 +34,25 @@ export function createTicker(periodMs: number, onTick: () => void): Ticker {
   return {
     start() {
       if (worker || interval !== undefined) return;
+      let url: string | undefined;
       try {
         const blob = new Blob([WORKER_SOURCE(periodMs)], { type: "text/javascript" });
-        const instance = new Worker(URL.createObjectURL(blob));
-        instance.onmessage = onTick;
-        instance.postMessage("start");
+        url = URL.createObjectURL(blob);
+        const instance = new Worker(url);
         worker = instance;
+        instance.onmessage = onTick;
+        instance.onerror = (event) => {
+          event.preventDefault();
+          if (worker !== instance) return;
+          stopWorker();
+          interval = window.setInterval(onTick, periodMs);
+        };
+        instance.postMessage("start");
       } catch {
+        stopWorker();
         interval = window.setInterval(onTick, periodMs);
+      } finally {
+        if (url) URL.revokeObjectURL(url);
       }
     },
     stop() {
