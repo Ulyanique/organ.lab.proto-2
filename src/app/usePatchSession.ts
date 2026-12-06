@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../audio/engine";
-import { playTestTone } from "../audio/diagnostic";
+import { playTestTone, playToneInContext } from "../audio/diagnostic";
 import type { NodeType } from "../core/schema";
 import type { Params } from "../graph/spec";
 import { PRESETS, buildDefaultGraph } from "../graph/presets";
@@ -115,6 +115,20 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     } catch (error) {
       console.error("[audio] test tone failed", error);
       setNotice("Не удалось запустить тест звука. Проверьте консоль браузера.");
+    }
+  }, []);
+
+  const testEngineAudio = useCallback(async () => {
+    if (!engine.context || !engine.running) {
+      setNotice("Сначала запустите инструмент, затем проверьте его звук.");
+      return;
+    }
+    try {
+      await playToneInContext(engine.context);
+      setNotice("Проверка движка: слышен ли короткий тон?");
+    } catch (error) {
+      console.error("[audio] engine tone failed", error);
+      setNotice("Не удалось проверить звук движка. Проверьте консоль браузера.");
     }
   }, []);
 
@@ -430,6 +444,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     toggleTransport,
     testAudio,
     inspectAudio,
+    testEngineAudio,
     selectPreset,
     addNode,
     moveNode,

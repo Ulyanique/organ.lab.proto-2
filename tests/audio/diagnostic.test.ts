@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { playTestTone } from "../../src/audio/diagnostic";
+import { playTestTone, playToneInContext } from "../../src/audio/diagnostic";
 import { installFakeAudioContext, type FakeOscillator } from "../fakes/audioContext";
 
 describe("direct audio test", () => {
@@ -14,6 +14,15 @@ describe("direct audio test", () => {
     expect(osc.stop).toHaveBeenCalledWith(1);
     osc.onended?.();
     expect(ctx.close).toHaveBeenCalledOnce();
+  });
+
+  it("can test an existing context without closing it", async () => {
+    const ctx = installFakeAudioContext();
+    await playToneInContext(ctx as unknown as AudioContext);
+    const osc = ctx.createOscillator.mock.results[0].value as FakeOscillator;
+    expect(ctx.createGain.mock.results[0].value.connect).toHaveBeenCalledWith(ctx.destination);
+    osc.onended?.();
+    expect(ctx.close).not.toHaveBeenCalled();
   });
 
   it("closes the context and reports an error if resume fails", async () => {

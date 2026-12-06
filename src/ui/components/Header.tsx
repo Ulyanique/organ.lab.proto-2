@@ -102,7 +102,7 @@ export function Header({
         )}
         {onTestAudio && (
           <Button variant="outline" onClick={onTestAudio} title="Проверить звук напрямую">
-            Тест звука
+            {running ? "Тест движка" : "Тест звука"}
           </Button>
         )}
         <Button
