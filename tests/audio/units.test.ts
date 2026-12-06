@@ -49,48 +49,33 @@ describe("OrganUnit — one rank, one pipe", () => {
   const make = (params: Params = {}) =>
     new OrganUnit(host, "o", { ...defaultParams("organ"), ...params }, { rng: createRng(1) });
 
-  it("tunes one pipe per drawbar rank, not one stacked spectrum", () => {
+  it("creates pipes only when a voice is needed", () => {
     const organ = make();
-    // Nine drawbars → nine oscillators, all created before any note is played.
-    expect(fake.createOscillator.mock.calls.length).toBeGreaterThanOrEqual(HARMONICS.length);
+    // Only the shared tremulant runs before the first note.
+    expect(fake.createOscillator.mock.calls.length).toBe(1);
+    organ.noteOn(60, 1, 1, 0.5);
+    expect(fake.createOscillator.mock.calls.length).toBe(1 + 3 * HARMONICS.length);
     expect(organ.ranks).toBe(HARMONICS.length);
     organ.dispose();
   });
 
-  it("starts every pipe once, at creation, and never again", () => {
+  it("starts each pipe once and reuses the same voice for a repeated note", () => {
     const organ = make();
-    const pipes = fake.createOscillator.mock.results.map((r) => r.value as FakeOscillator);
-    const startsAtCreation = pipes.map((osc) => osc.start.mock.calls.length);
-    expect(startsAtCreation.every((count) => count === 1)).toBe(true);
-
     organ.noteOn(60, 1, 1, 0.5);
-    organ.noteOn(64, 1, 1, 0.5);
-    // Playing notes must not start (or allocate) anything new.
-    expect(pipes.map((osc) => osc.start.mock.calls.length)).toEqual(startsAtCreation);
+    const pipes = fake.createOscillator.mock.results.map((r) => r.value as FakeOscillator);
+    expect(pipes.every((osc) => osc.start.mock.calls.length === 1)).toBe(true);
+    organ.noteOn(60, 2, 1, 0.5);
+    expect(fake.createOscillator.mock.calls.length).toBe(pipes.length);
+    expect(pipes.every((osc) => osc.start.mock.calls.length === 1)).toBe(true);
     organ.dispose();
   });
 
-  it("allocates zero audio nodes per note, of every kind", () => {
+  it("reuses allocated voices once the pool reaches its limit", () => {
     const organ = make({ chiff: 0.5, ensemble: 1 });
-    const snapshot = () => ({
-      oscillators: fake.createOscillator.mock.calls.length,
-      gains: fake.createGain.mock.calls.length,
-      panners: fake.createStereoPanner.mock.calls.length,
-      filters: fake.createBiquadFilter.mock.calls.length,
-      sources: fake.createBufferSource.mock.calls.length,
-    });
-    const before = snapshot();
-    for (let index = 0; index < 64; index += 1)
-      organ.noteOn(48 + (index % 24), index * 0.25, 0.5, 0.7);
-    // The whole point of the pool: playback does no graph construction at all.
-    expect(snapshot()).toEqual(before);
-    organ.dispose();
-  });
-
-  it("allocates nothing on the audio path: same oscillators for many notes", () => {
-    const organ = make();
+    for (let i = 0; i < 24; i++) organ.noteOn(48 + i, 0, 10, 0.7);
     const created = fake.createOscillator.mock.calls.length;
-    for (const midi of [60, 62, 64, 65, 67, 69, 71, 72]) organ.noteOn(midi, 1, 2, 0.6);
+    expect(created).toBe(1 + 24 * 3 * HARMONICS.length);
+    for (let i = 0; i < 10; i++) organ.noteOn(80 + i, 0, 10, 0.7);
     expect(fake.createOscillator.mock.calls.length).toBe(created);
     organ.dispose();
   });
@@ -228,12 +213,12 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.dispose();
   });
 
-  it("creates the chiff chain once, not per note", () => {
+  it("reuses the chiff chain when a voice is reused", () => {
     const organ = make({ chiff: 0.5 });
-    const atCreation = fake.createBufferSource.mock.calls.length;
-    for (const midi of [60, 62, 64, 65]) organ.noteOn(midi, 1, 1, 0.5);
-    // The noise source belongs to the voice and is reused: no per-note allocation.
-    expect(fake.createBufferSource.mock.calls.length).toBe(atCreation);
+    organ.noteOn(60, 1, 1, 0.5);
+    const created = fake.createBufferSource.mock.calls.length;
+    organ.noteOn(60, 2, 1, 0.5);
+    expect(fake.createBufferSource.mock.calls.length).toBe(created);
     organ.dispose();
   });
 
@@ -382,19 +367,12 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.dispose();
   });
 
-  it("allocates zero audio nodes per note even with both kopulas on", () => {
+  it("reuses voices with both kopulas enabled", () => {
     const organ = make({ coupler4: 1, coupler16: 1, chiff: 0.5, ensemble: 1 });
-    const snapshot = () => ({
-      oscillators: fake.createOscillator.mock.calls.length,
-      gains: fake.createGain.mock.calls.length,
-      panners: fake.createStereoPanner.mock.calls.length,
-      filters: fake.createBiquadFilter.mock.calls.length,
-      sources: fake.createBufferSource.mock.calls.length,
-    });
-    const before = snapshot();
-    for (let index = 0; index < 64; index += 1)
-      organ.noteOn(48 + (index % 24), index * 0.25, 0.5, 0.7);
-    expect(snapshot()).toEqual(before);
+    organ.noteOn(60, 0, 1, 0.7);
+    const created = fake.createOscillator.mock.calls.length;
+    organ.noteOn(60, 0.25, 1, 0.7);
+    expect(fake.createOscillator.mock.calls.length).toBe(created);
     organ.dispose();
   });
 

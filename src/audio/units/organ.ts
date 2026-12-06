@@ -123,14 +123,13 @@ const MIN_RELEASE = 0.05;
 const MAX_POOL = 24;
 
 /**
- * Pipe organ with a fixed, reusable pipe pool.
+ * Pipe organ with a bounded, reusable pipe pool.
  *
  * The previous implementation created an oscillator per note and disposed of it
  * after the note, which on a dense patch means dozens of allocations per second —
- * the classic source of clicks and GC pauses during playback. Here every rank is
- * an oscillator that starts once, when the voice is created, and then lives as
- * long as the node: a note is only gain automation. Nothing is allocated on the
- * audio path.
+ * the classic source of clicks and GC pauses during playback. Each rank starts
+ * once when a voice is first needed. Voices are retained and reused, up to a
+ * fixed limit, so typical patches do not run hundreds of unused oscillators.
  */
 export class OrganUnit extends Unit implements NoteReceiver {
   private readonly ctx: AudioContext;
@@ -204,7 +203,6 @@ export class OrganUnit extends Unit implements NoteReceiver {
     this.lfo.start();
 
     this.output = this.levelNode;
-    this.warmPool();
     this.onParams();
   }
 
@@ -389,19 +387,6 @@ export class OrganUnit extends Unit implements NoteReceiver {
     return { midi: null, end: 0, registers, envelope, panner, chiffSource, chiffBand, chiffGain };
   }
 
-  /**
-   * Build the pool up front.
-   *
-   * Voices are created on a parameter change, never in `noteOn`: allocating an
-   * oscillator inside the scheduling callback is exactly the work this design
-   * exists to remove. A parameter change always happens before a node plays
-   * (params are applied when the unit is constructed and on every edit), so the
-   * pool is warm by the time notes arrive.
-   */
-  private warmPool(): void {
-    while (this.voices.length < MAX_POOL) this.voices.push(this.createVoice());
-  }
-
   private findVoice(midi: number, now: number): Voice {
     // Reuse the voice already holding this pitch: a re-triggered note must not
     // stack a second pipe rank on top of the first.
@@ -409,8 +394,7 @@ export class OrganUnit extends Unit implements NoteReceiver {
     if (same) return same;
     const free = this.voices.find((voice) => voice.midi === null || voice.end <= now);
     if (free) return free;
-    // Uncapped growth is not possible: `warmPool` fills to MAX_POOL first and
-    // `findVoice` only reaches here when every voice is busy.
+    // Grow only when existing voices are busy, up to the polyphony limit.
     if (this.voices.length < MAX_POOL) {
       const created = this.createVoice();
       this.voices.push(created);
