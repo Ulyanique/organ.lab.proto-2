@@ -40,7 +40,7 @@ export interface PatchCanvasProps {
   /** Recentre the camera on a world-space point. */
   onNavigate: (center: { x: number; y: number }) => void;
   /** Runs an action id chosen in the context menu (shared with the palette). */
-  onCommand?: (id: string) => void;
+  onCommand?: (id: string, world?: { x: number; y: number }) => void;
   /** Availability flags for menu items. */
   menuFlags?: {
     hasClipboard: boolean;
@@ -302,6 +302,7 @@ export function PatchCanvas({
       setMenu({
         x: clientX,
         y: clientY,
+        world: pointerToWorld(clientX, clientY),
         target: port
           ? { kind: "port", id: port.dataset.index ?? "0", name: "" }
           : nodeId
@@ -311,7 +312,7 @@ export function PatchCanvas({
               : null,
       });
     },
-    [onSelect, selection],
+    [onSelect, selection, pointerToWorld],
   );
 
   const openMenu = useCallback(
@@ -537,7 +538,9 @@ export function PatchCanvas({
           request={menu}
           items={menuItems}
           pointer={pointer}
-          onAction={onCommand}
+          onAction={(id) =>
+            onCommand(id, !menu.target && id.startsWith("node-add:") ? menu.world : undefined)
+          }
           onClose={() => setMenu(null)}
         />
       )}

@@ -88,7 +88,7 @@ export function OrganLabApp() {
    * dumb lists and every action goes through the session API the keyboard uses.
    */
   const runCommandById = useCallback(
-    (id: string) => {
+    (id: string, world?: { x: number; y: number }) => {
       const [kind, value] = id.split(":");
       switch (`${kind}:${value}`) {
         case "patch:export":
@@ -142,7 +142,7 @@ export function OrganLabApp() {
       }
       // `node-add:<type>` inserts a node, `node-focus:<id>` centres the camera on one.
       if (kind === "node-add" && value) {
-        session.addNode(value as Parameters<typeof session.addNode>[0]);
+        session.addNode(value as Parameters<typeof session.addNode>[0], world);
         return;
       }
       if (kind === "node-focus" && value) {

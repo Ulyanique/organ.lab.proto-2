@@ -254,4 +254,7 @@ it twice.
 In the canvas context menu, type a node name, category, or Latin type identifier
 in **Поиск узлов**. Use the arrow keys and Enter to add a result, or Escape to
 close the menu. Other canvas actions remain available while searching. On touch
-screens the search field does not open the keyboard until tapped.
+screens the search field does not open the keyboard until tapped. Nodes added
+from this menu appear near the point where it was opened, snapped to the grid
+and shifted inward at the viewport edges. The command palette still adds nodes
+near the viewport center.

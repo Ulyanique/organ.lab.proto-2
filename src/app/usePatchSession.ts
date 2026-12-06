@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../audio/engine";
 import { playTestTone, playToneInContext } from "../audio/diagnostic";
 import type { NodeType } from "../core/schema";
-import type { Params } from "../graph/spec";
+import { SPECS, nodeHeight, type Params } from "../graph/spec";
 import { PRESETS, buildDefaultGraph } from "../graph/presets";
 import { loadFromStorage } from "../graph/persistence";
 import { takeLinkFromLocation } from "./patchTransfer";
@@ -17,7 +17,7 @@ import type { ImportOutcome } from "../graph/interchange";
 import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
 import { EMPTY_SELECTION, prune, type Selection } from "../ui/lib/selection";
-import { snapPoint } from "../ui/lib/viewport";
+import { placeContextNode, snapPoint } from "../ui/lib/viewport";
 import {
   findSlot,
   readLibrary,
@@ -150,14 +150,24 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   );
 
   const addNode = useCallback(
-    (type: NodeType) => {
+    (type: NodeType, world?: { x: number; y: number }) => {
       const { width, height } = viewport.size();
       const center = {
         x: (width / 2 - viewport.view.x) / viewport.view.z,
         y: (height / 2 - viewport.view.y) / viewport.view.z,
       };
       const jitter = (graph.nodes.length % 5) * 18;
-      const placed = snapPoint({ x: center.x - 100 + jitter, y: center.y - 80 + jitter });
+      const placed = world
+        ? placeContextNode(
+            viewport.view,
+            world,
+            { width, height },
+            {
+              width: SPECS[type].width,
+              height: nodeHeight(SPECS[type]),
+            },
+          )
+        : snapPoint({ x: center.x - 100 + jitter, y: center.y - 80 + jitter });
       dispatch({ type: "node/addAt", nodeType: type, x: placed.x, y: placed.y });
       setActivePreset(null);
     },

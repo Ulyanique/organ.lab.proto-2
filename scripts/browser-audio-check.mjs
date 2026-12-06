@@ -100,6 +100,11 @@ try {
   );
   // Adding nodes remains possible without a permanent sidebar.
   const before = await page.locator("[data-node-id]").count();
+  const existingIds = await page
+    .locator("[data-node-id]")
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-node-id")));
+  const canvasBox = await page.locator("[data-bg]").boundingBox();
+  assert(canvasBox, "canvas must be visible");
   await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
   const search = page.getByRole("searchbox", { name: "Поиск узлов" });
   await search.fill("filter");
@@ -107,7 +112,20 @@ try {
   assert.equal(await page.getByRole("menuitem", { name: "Орган", exact: true }).count(), 0);
   await search.press("Enter");
   assert.equal(await page.locator("[data-node-id]").count(), before + 1);
-  await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
+  const newId = (
+    await page
+      .locator("[data-node-id]")
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-node-id")))
+  ).find((id) => !existingIds.includes(id));
+  assert(newId);
+  const placed = await page.locator(`[data-node-id="${newId}"]`).boundingBox();
+  assert(
+    placed &&
+      Math.abs(placed.x - (canvasBox.x + 15)) < 8 &&
+      Math.abs(placed.y - (canvasBox.y + 15)) < 8,
+    "node should appear at the canvas menu anchor",
+  );
+  await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 200 } });
   await page.getByRole("searchbox", { name: "Поиск узлов" }).fill("spectrogram");
   await page.getByRole("searchbox", { name: "Поиск узлов" }).press("Enter");
   const spectrogram = page
@@ -130,14 +148,14 @@ try {
   );
   await page.keyboard.press("Escape");
   assert.equal(await page.getByRole("dialog").count(), 0);
-  // Connect immediately after creation; context-menu nodes initially overlap.
-  for (const [mode, name] of [
-    ["spectrogram", null],
-    ["spectrum", "Спектр"],
-    ["waveform", "Осциллограф"],
+  // Connect each visualizer as a separate tap.
+  for (const [mode, name, y] of [
+    ["spectrogram", null, 200],
+    ["spectrum", "Спектр", 400],
+    ["waveform", "Осциллограф", 600],
   ]) {
     if (name) {
-      await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
+      await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y } });
       await page.getByRole("menuitem", { name, exact: true }).click();
     }
     const node = page

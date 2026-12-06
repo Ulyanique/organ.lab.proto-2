@@ -82,6 +82,25 @@ export const worldToScreen = (
   y: point.y * view.z + view.y,
 });
 
+/** Place the node near a canvas-menu anchor, keeping it visible when it fits. */
+export function placeContextNode(
+  view: View,
+  anchor: { x: number; y: number },
+  viewport: Size,
+  node: { width: number; height: number },
+): { x: number; y: number } {
+  if (viewport.width <= 0 || viewport.height <= 0) return snapPoint(anchor);
+  const point = worldToScreen(view, anchor);
+  const margin = 16;
+  const x = clamp(point.x, margin, Math.max(margin, viewport.width - node.width * view.z - margin));
+  const y = clamp(
+    point.y,
+    margin,
+    Math.max(margin, viewport.height - node.height * view.z - margin),
+  );
+  return snapPoint(screenToWorld(view, { x, y }));
+}
+
 /** Cubic bezier path for a cable between two ports. */
 export function cablePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
   const dx = Math.max(50, Math.abs(to.x - from.x) * 0.5);
