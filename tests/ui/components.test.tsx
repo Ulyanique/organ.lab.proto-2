@@ -228,6 +228,36 @@ describe("pointer helpers", () => {
 });
 
 describe("visual monitoring", () => {
+  it("keeps pause state when opening and closing the large view", async () => {
+    const user = userEvent.setup();
+    render(
+      <Spectrum
+        nodeId="s"
+        mode="spectrogram"
+        height={52}
+        connected
+        speed={30}
+        onSpeedChange={() => {}}
+      />,
+    );
+    const pause = screen.getByRole("button", { name: "Пауза спектрограммы" });
+    expect(pause).toHaveAttribute("aria-pressed", "false");
+    await user.click(pause);
+    expect(pause).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Развернуть: Спектрограмма" }));
+    const expandedPause = screen.getByRole("button", { name: "Пауза спектрограммы" });
+    expect(expandedPause).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Очистить спектрограмму" }));
+    expect(expandedPause).toHaveAttribute("aria-pressed", "true");
+    await user.click(expandedPause);
+    expect(expandedPause).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.getByRole("button", { name: "Пауза спектрограммы" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
   it("shows an explicit disconnected hint and expanded spectrogram speed control", async () => {
     const user = userEvent.setup();
     const change = vi.fn();

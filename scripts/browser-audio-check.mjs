@@ -178,7 +178,58 @@ try {
       .getByText("Подключите звук ко входу")
       .waitFor({ state: "detached" });
   }
-  console.log("PASS: three connected visualizers, scales and speed control");
+  // Freeze and clear actual pixel history, including across the expanded view.
+  const spectrogramId = await spectrogram.getAttribute("data-node-id");
+  const spectrogramNode = page.locator(`[data-node-id="${spectrogramId}"]`);
+  await page.waitForTimeout(900);
+  const inline = spectrogramNode.locator('canvas[data-visualization="spectrogram"]');
+  const changedPixels = (canvas) => {
+    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] !== 16 || pixels[i + 1] !== 16 || pixels[i + 2] !== 22) count++;
+    }
+    return count;
+  };
+  assert((await inline.evaluate(changedPixels)) > 20, "spectrogram must have drawn history");
+  const pauseButton = spectrogramNode.getByRole("button", { name: "Пауза спектрограммы" });
+  await pauseButton.focus();
+  await pauseButton.press("Space");
+  assert.equal(await pauseButton.getAttribute("aria-pressed"), "true");
+  assert.equal(
+    await page.getByRole("button", { name: /Стоп/ }).count(),
+    1,
+    "space on pause must not stop audio",
+  );
+  await page.waitForTimeout(120);
+  const frozen = await inline.evaluate((canvas) => canvas.toDataURL());
+  await page.waitForTimeout(350);
+  assert.equal(
+    await inline.evaluate((canvas) => canvas.toDataURL()),
+    frozen,
+    "paused image must not advance",
+  );
+  await spectrogramNode.getByRole("button", { name: /Развернуть/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Спектрограмма" });
+  const largeCanvas = dialog.locator("canvas");
+  await page.waitForTimeout(150);
+  assert(
+    (await largeCanvas.evaluate(changedPixels)) > 20,
+    "history must survive expanding while paused",
+  );
+  await dialog.getByRole("button", { name: "Очистить спектрограмму" }).click();
+  await page.waitForTimeout(150);
+  assert.equal(await largeCanvas.evaluate(changedPixels), 0, "clear must remove frozen history");
+  await dialog.getByRole("button", { name: "Пауза спектрограммы" }).click();
+  await page.waitForTimeout(400);
+  assert((await largeCanvas.evaluate(changedPixels)) > 20, "history must resume after unpausing");
+  await dialog.getByRole("button", { name: "Закрыть" }).click();
+  await page.waitForTimeout(150);
+  assert(
+    (await spectrogramNode.locator("canvas").evaluate(changedPixels)) > 20,
+    "history must survive closing",
+  );
+  console.log("PASS: three connected visualizers, scales, speed, freeze and clear");
   const outputCanvas = page
     .locator("[data-node-id]")
     .filter({ hasText: "Выход" })

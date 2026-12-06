@@ -249,7 +249,10 @@ also available in the expanded view. Changing speed clears the old history;
 background-tab throttling or frame stalls can make the displayed time approximate.
 An unconnected visualizer explicitly asks for an audio input; a connected input
 can still be silent. When expanded, the inline display is paused to avoid drawing
-it twice.
+it twice. Spectrogram pause freezes only the display, not playback; clear removes
+the history without changing the pause state. History is carried between inline
+and expanded views (older columns may be clipped in the smaller view). Pause and
+history are temporary UI state and are not saved with the patch.
 
 In the canvas context menu, type a node name, category, or Latin type identifier
 in **Поиск узлов**. Use the arrow keys and Enter to add a result, or Escape to

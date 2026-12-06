@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { engine } from "../../audio/engine";
 import { useFrame } from "../hooks/useFrame";
@@ -8,6 +14,15 @@ import { Slider } from "./controls";
 type VisualMode = "spectrum" | "waveform" | "spectrogram";
 const MIN_HZ = 30;
 const MAX_HZ = 9000;
+
+function stopTransportSpace(event: ReactKeyboardEvent<HTMLButtonElement>) {
+  if (event.key === " ") event.stopPropagation();
+}
+interface HistoryBuffer {
+  canvas: HTMLCanvasElement;
+  dpr: number;
+}
+
 const LABELS: Record<VisualMode, string> = {
   spectrum: "Спектр",
   waveform: "Осциллограф",
@@ -21,26 +36,32 @@ function VisualCanvas({
   height,
   speed,
   connected,
+  paused,
+  historyRef,
+  clearVersion,
 }: {
   nodeId: string;
   mode: VisualMode;
   height: number;
   speed: number;
   connected: boolean;
+  paused: boolean;
+  historyRef: RefObject<HistoryBuffer | null>;
+  clearVersion: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bufferRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
   const lastFrame = useRef(0);
   const scrollRemainder = useRef(0);
+  const pausedPainted = useRef(false);
   const timeLabel = useRef<HTMLSpanElement>(null);
   const safeSpeed = Number.isFinite(speed) ? Math.max(10, Math.min(80, speed)) : 30;
   useEffect(() => {
-    // Existing history was recorded at a different time scale.
-    const canvas = canvasRef.current;
-    if (canvas && mode === "spectrogram") canvas.width = 0;
+    // Do not count the time spent paused, or interpolate through a speed change.
     scrollRemainder.current = 0;
     lastFrame.current = 0;
-  }, [safeSpeed, mode]);
+    pausedPainted.current = false;
+  }, [safeSpeed, paused, clearVersion]);
 
   useFrame(() => {
     const now = performance.now();
@@ -60,6 +81,7 @@ function VisualCanvas({
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
+      pausedPainted.current = false;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const analyser = engine.getAnalyser(nodeId);
@@ -70,6 +92,39 @@ function VisualCanvas({
           : mode === "spectrogram"
             ? `−${(width / safeSpeed).toFixed(1)} с`
             : "";
+    }
+    let history: HTMLCanvasElement | null = null;
+    let historyCtx: CanvasRenderingContext2D | null = null;
+    if (mode === "spectrogram") {
+      const previous = historyRef.current;
+      if (
+        !previous ||
+        previous.canvas.width !== targetW ||
+        previous.canvas.height !== targetH ||
+        previous.dpr !== dpr
+      ) {
+        const next = document.createElement("canvas");
+        next.width = targetW;
+        next.height = targetH;
+        const nextCtx = next.getContext("2d");
+        if (previous && nextCtx && previous.canvas.width && previous.canvas.height) {
+          // Right-align the most recent data; preserve horizontal time scale,
+          // and only stretch vertically to fit the new frequency axis.
+          const previousWidth = (previous.canvas.width * dpr) / previous.dpr;
+          nextCtx.drawImage(previous.canvas, targetW - previousWidth, 0, previousWidth, targetH);
+        }
+        historyRef.current = { canvas: next, dpr };
+      }
+      history = historyRef.current?.canvas ?? null;
+      historyCtx = history?.getContext("2d") ?? null;
+      if (paused && history) {
+        if (pausedPainted.current) return;
+        pausedPainted.current = true;
+        ctx.fillStyle = "#101016";
+        ctx.fillRect(0, 0, width, heightPx);
+        ctx.drawImage(history, 0, 0, width, heightPx);
+        return;
+      }
     }
     if (!connected || !analyser || !engine.running || !engine.context) {
       ctx.fillStyle = "#101016";
@@ -92,24 +147,28 @@ function VisualCanvas({
     if (mode === "waveform") analyser.getByteTimeDomainData(buffer);
     else analyser.getByteFrequencyData(buffer);
 
-    if (mode === "spectrogram") {
-      // Move by elapsed audio-display time, not by frame count; integer device
-      // pixels plus a remainder keep the speed independent of DPR and FPS.
+    if (mode === "spectrogram" && history && historyCtx) {
+      // Shift the shared backing canvas, not the view: history survives opening
+      // and closing the large display without sampling or drawing twice.
       scrollRemainder.current += elapsed * safeSpeed * dpr;
-      const shift = Math.min(canvas.width, Math.floor(scrollRemainder.current));
-      if (shift < 1) return;
-      scrollRemainder.current -= shift;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.drawImage(canvas, -shift, 0);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const nyquist = engine.context.sampleRate / 2;
-      for (let y = 0; y < heightPx; y++) {
-        const hz = MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, 1 - y / heightPx);
-        const bin = Math.min(buffer.length - 1, Math.floor((hz / nyquist) * buffer.length));
-        const intensity = buffer[bin] / 255;
-        ctx.fillStyle = `rgb(${Math.round(intensity * 240)},${Math.round(intensity * intensity * 160)},${Math.round(20 + intensity * 100)})`;
-        ctx.fillRect(width - shift / dpr, y, shift / dpr + 0.5 / dpr, 1);
+      const shift = Math.min(history.width, Math.floor(scrollRemainder.current));
+      if (shift >= 1) {
+        scrollRemainder.current -= shift;
+        historyCtx.setTransform(1, 0, 0, 1, 0, 0);
+        historyCtx.drawImage(history, -shift, 0);
+        historyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const nyquist = engine.context.sampleRate / 2;
+        for (let y = 0; y < heightPx; y++) {
+          const hz = MIN_HZ * Math.pow(MAX_HZ / MIN_HZ, 1 - y / heightPx);
+          const bin = Math.min(buffer.length - 1, Math.floor((hz / nyquist) * buffer.length));
+          const intensity = buffer[bin] / 255;
+          historyCtx.fillStyle = `rgb(${Math.round(intensity * 240)},${Math.round(intensity * intensity * 160)},${Math.round(20 + intensity * 100)})`;
+          historyCtx.fillRect(width - shift / dpr, y, shift / dpr + 0.5 / dpr, 1);
+        }
       }
+      ctx.fillStyle = "#101016";
+      ctx.fillRect(0, 0, width, heightPx);
+      ctx.drawImage(history, 0, 0, width, heightPx);
       return;
     }
 
@@ -176,7 +235,7 @@ function VisualCanvas({
             </span>
             <span className="absolute bottom-3 left-1">30 Гц</span>
             <span ref={timeLabel} className="absolute bottom-0 left-1" />
-            <span className="absolute bottom-0 right-1">сейчас</span>
+            <span className="absolute bottom-0 right-1">{paused ? "пауза" : "сейчас"}</span>
           </>
         )}
         {mode === "waveform" && (
@@ -207,6 +266,17 @@ export function Spectrum({
   onSpeedChange: (speed: number) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [clearVersion, setClearVersion] = useState(0);
+  const historyRef = useRef<HistoryBuffer | null>(null);
+  useEffect(() => {
+    // Old columns use a different horizontal time scale.
+    historyRef.current = null;
+  }, [speed]);
+  const clearHistory = () => {
+    historyRef.current = null;
+    setClearVersion((version) => version + 1);
+  };
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded) return;
@@ -229,21 +299,56 @@ export function Spectrum({
           height={height}
           speed={speed}
           connected={connected}
+          paused={paused}
+          historyRef={historyRef}
+          clearVersion={clearVersion}
         />
       )}
-      <button
-        type="button"
-        aria-label={`Развернуть: ${LABELS[mode]}`}
-        title="Развернуть визуализацию"
-        className="absolute right-1 top-1 bg-[#181820]/90 px-1 text-xs text-white hover:bg-[#55555e]"
-        onPointerDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          setExpanded(true);
-        }}
-      >
-        ⛶
-      </button>
+      {!expanded && (
+        <div
+          className="absolute right-1 top-1 flex gap-1"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          {mode === "spectrogram" && (
+            <>
+              <button
+                type="button"
+                onKeyDown={stopTransportSpace}
+                aria-label="Пауза спектрограммы"
+                aria-pressed={paused}
+                title={paused ? "Продолжить" : "Пауза"}
+                className="bg-[#181820]/90 px-1 text-xs text-white hover:bg-[#55555e]"
+                onClick={() => setPaused((value) => !value)}
+              >
+                {paused ? "▶" : "Ⅱ"}
+              </button>
+              <button
+                type="button"
+                onKeyDown={stopTransportSpace}
+                aria-label="Очистить спектрограмму"
+                title="Очистить историю"
+                className="bg-[#181820]/90 px-1 text-xs text-white hover:bg-[#55555e]"
+                onClick={clearHistory}
+              >
+                ×
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onKeyDown={stopTransportSpace}
+            aria-label={`Развернуть: ${LABELS[mode]}`}
+            title="Развернуть визуализацию"
+            className="bg-[#181820]/90 px-1 text-xs text-white hover:bg-[#55555e]"
+            onClick={(event) => {
+              event.stopPropagation();
+              setExpanded(true);
+            }}
+          >
+            ⛶
+          </button>
+        </div>
+      )}
       {expanded &&
         createPortal(
           <div
@@ -261,12 +366,36 @@ export function Spectrum({
                 <button
                   ref={closeRef}
                   type="button"
+                  onKeyDown={stopTransportSpace}
                   onClick={() => setExpanded(false)}
                   className="border border-[#55555e] px-3 py-1 hover:bg-white hover:text-black"
                 >
                   Закрыть
                 </button>
               </div>
+              {mode === "spectrogram" && (
+                <div className="mb-3 flex gap-2">
+                  <button
+                    type="button"
+                    onKeyDown={stopTransportSpace}
+                    aria-label="Пауза спектрограммы"
+                    aria-pressed={paused}
+                    onClick={() => setPaused((value) => !value)}
+                    className="border border-[#55555e] px-3 py-1 text-xs hover:bg-white hover:text-black"
+                  >
+                    {paused ? "Продолжить" : "Пауза"}
+                  </button>
+                  <button
+                    type="button"
+                    onKeyDown={stopTransportSpace}
+                    onClick={clearHistory}
+                    aria-label="Очистить спектрограмму"
+                    className="border border-[#55555e] px-3 py-1 text-xs hover:bg-white hover:text-black"
+                  >
+                    Очистить
+                  </button>
+                </div>
+              )}
               {mode === "spectrogram" && SPECS.spectrogram.params[0]?.kind === "slider" && (
                 <div className="mb-3 max-w-xs">
                   <Slider
@@ -282,6 +411,9 @@ export function Spectrum({
                 height={320}
                 speed={speed}
                 connected={connected}
+                paused={paused}
+                historyRef={historyRef}
+                clearVersion={clearVersion}
               />
             </section>
           </div>,
