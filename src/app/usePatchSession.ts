@@ -42,8 +42,13 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   // A share link wins over the autosaved patch: it is an explicit user action.
   const initial = useMemo(() => {
     const shared = takeLinkFromLocation();
-    if (shared?.ok) return { graph: shared.graph, fromLink: true };
-    return { graph: loadFromStorage(window.localStorage, buildDefaultGraph), fromLink: false };
+    if (shared?.ok) return { graph: shared.graph, isDefault: false };
+    let isDefault = false;
+    const graph = loadFromStorage(window.localStorage, () => {
+      isDefault = true;
+      return buildDefaultGraph();
+    });
+    return { graph, isDefault };
   }, []);
   const initialGraph = initial.graph;
 
@@ -51,7 +56,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   const { graph, dispatch } = history;
   const viewport = useViewport(containerRef, graph.nodes);
   const [activePreset, setActivePreset] = useState<string | null>(
-    initial.fromLink ? null : (PRESETS.find((p) => p.id === "crypt")?.id ?? null),
+    initial.isDefault ? (PRESETS.find((p) => p.id === "crypt")?.id ?? null) : null,
   );
   const [running, setRunning] = useState(false);
   const [saved, setSaved] = useState(true);

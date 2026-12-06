@@ -1,0 +1,132 @@
+/**
+ * Headless Web Audio smoke/soak test. It checks the browser-rendered signal and
+ * audio clock, not the sound card or subjective listening quality.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, dirname, resolve } from "node:path";
+import { pipeline } from "node:stream/promises";
+import { createBrotliDecompress } from "node:zlib";
+import { createWriteStream } from "node:fs";
+import { createServer } from "vite";
+import { chromium as playwright } from "playwright-core";
+
+const duration = Number(process.env.AUDIO_SOAK_SECONDS ?? 20);
+if (!Number.isFinite(duration) || duration < 5)
+  throw new Error("AUDIO_SOAK_SECONDS must be at least 5");
+const cache = resolve(".cache", "browser-audio-chromium-141");
+mkdirSync(cache, { recursive: true });
+process.env.TMPDIR = cache;
+const { default: chromium } = await import("@sparticuz/chromium");
+const require = createRequire(import.meta.url);
+const bin = resolve(dirname(require.resolve("@sparticuz/chromium")), "../../bin");
+// Sparticuz unpacks its bundled NSS libraries automatically on Lambda, but not
+// on Debian-based sandboxes. Unpack the same bundled archive there if needed.
+if (process.platform === "linux" && !existsSync(join(cache, "lib", "libnss3.so"))) {
+  const tar = join(cache, "al2023.tar");
+  await pipeline(
+    createReadStream(join(bin, "al2023.tar.br")),
+    createBrotliDecompress(),
+    createWriteStream(tar),
+  );
+  const extracted = spawnSync("tar", ["-xf", tar, "-C", cache], { encoding: "utf8" });
+  if (extracted.status !== 0)
+    throw new Error(`Could not unpack Chromium libraries: ${extracted.stderr}`);
+}
+const libraryPath = [join(cache, "lib"), process.env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+const server = await createServer({
+  server: { host: "127.0.0.1", port: 0, hmr: false },
+  logLevel: "error",
+});
+let browser;
+try {
+  await server.listen();
+  const address = server.httpServer.address();
+  assert(address && typeof address !== "string");
+  browser = await playwright.launch({
+    executablePath: await chromium.executablePath(),
+    args: chromium.args,
+    env: { ...process.env, LD_LIBRARY_PATH: libraryPath },
+    headless: true,
+  });
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Крипта", exact: true }).click();
+  await page.getByRole("button", { name: /Запуск/ }).click();
+  await page.getByRole("button", { name: /Стоп/ }).waitFor();
+
+  for (const name of ["Крипта", "Ночная служба", "Бездна"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    // The context is imported from the running app, not a mocked AudioContext.
+    const start = await page.evaluate(
+      async () => (await import("/src/audio/engine.ts")).engine.context.currentTime,
+    );
+    const wallStart = Date.now();
+    const peaks = [];
+    const states = [];
+    for (let i = 0; i < duration; i++) {
+      await page.waitForTimeout(1000);
+      const sample = await page.evaluate(async () => {
+        const engine = (await import("/src/audio/engine.ts")).engine;
+        return { ...engine.outputDiagnostics(), time: engine.context.currentTime };
+      });
+      peaks.push(sample.output);
+      states.push(sample.state);
+    }
+    const end = await page.evaluate(
+      async () => (await import("/src/audio/engine.ts")).engine.context.currentTime,
+    );
+    const wallSeconds = (Date.now() - wallStart) / 1000;
+    const audibleSamples = peaks.filter((peak) => peak > 0.0001).length;
+    console.log(
+      `${name}: clock ${(end - start).toFixed(1)}s / ${wallSeconds.toFixed(1)}s, nonzero ${audibleSamples}/${peaks.length}, peak ${Math.max(...peaks).toFixed(4)}`,
+    );
+    assert(
+      states.every((state) => state === "running"),
+      `${name}: audio context stopped`,
+    );
+    assert(end - start > wallSeconds * 0.7, `${name}: audio clock is not keeping up`);
+    assert(audibleSamples >= peaks.length * 0.5, `${name}: output was mostly silent`);
+  }
+  // Exercise couplers on held notes, then disable and re-enable them while
+  // playback continues. The patch stays otherwise identical across updates.
+  for (const enabled of [1, 0, 1, 0]) {
+    await page.evaluate(async (value) => {
+      const engine = (await import("/src/audio/engine.ts")).engine;
+      const graph = (await import("/src/graph/presets.ts")).DEFAULT_PRESET.build();
+      for (const node of graph.nodes) {
+        if (node.type === "organ")
+          node.params = { ...node.params, coupler4: value, coupler16: value };
+      }
+      engine.setGraph(graph);
+    }, enabled);
+    await page.waitForTimeout(3000);
+    const reading = await page.evaluate(async () =>
+      (await import("/src/audio/engine.ts")).engine.outputDiagnostics(),
+    );
+    assert.equal(reading.state, "running", `couplers ${enabled}: context stopped`);
+    assert(reading.output > 0.0001, `couplers ${enabled}: output is silent`);
+  }
+  console.log("PASS: enabling, disabling and re-enabling couplers during playback");
+  await page.getByRole("button", { name: /Стоп/ }).click();
+  await page.waitForTimeout(2600);
+  await page.getByRole("button", { name: /Запуск/ }).click();
+  await page.waitForTimeout(4000);
+  const restart = await page.evaluate(async () =>
+    (await import("/src/audio/engine.ts")).engine.outputDiagnostics(),
+  );
+  assert.equal(restart.state, "running");
+  assert(restart.output > 0.0001, "no signal after stop and restart");
+  assert.deepEqual(errors, [], `Browser errors: ${errors.join("; ")}`);
+  console.log(`PASS: Chromium ${browser.version()}, all presets and restart`);
+} finally {
+  await browser?.close();
+  await server.close();
+}

@@ -18,7 +18,8 @@
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm run test:coverage",
     "changeset": "changeset",
     "release": "changeset version",
-    "where": "node scripts/where.mjs"
+    "where": "node scripts/where.mjs",
+    "test:browser-audio": "node scripts/browser-audio-check.mjs"
   },
   "dependencies": {
     "clsx": "2.1.1",
@@ -30,6 +31,7 @@
   "devDependencies": {
     "@changesets/cli": "^3.1.0",
     "@eslint/js": "^9.39.5",
+    "@sparticuz/chromium": "141.0.0",
     "@tailwindcss/vite": "4.1.17",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -46,6 +48,7 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
     "jsdom": "^31.0.1",
+    "playwright-core": "1.55.0",
     "prettier": "^3.10.2",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",

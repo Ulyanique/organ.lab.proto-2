@@ -54,6 +54,16 @@ npm run dev        # http://localhost:5173
 
 ---
 
+### Browser audio check (Linux x64)
+
+Run `npm run test:browser-audio` for a headless Chromium Web Audio smoke/soak
+test of the factory patches, coupler changes and stop/restart. The default run
+samples each preset for 20 seconds; use `AUDIO_SOAK_SECONDS=60 npm run
+test:browser-audio` for one minute per preset. The test starts its own local
+Vite server and extracts the bundled Chromium into the ignored `.cache` folder.
+It checks signal and audio-clock progress, not physical output or audible clicks;
+manual listening remains necessary.
+
 ## Using the instrument
 
 - **Space** — start / stop. **Ctrl+Z / Ctrl+Shift+Z** — undo / redo. **F** — fit the patch.

@@ -30,6 +30,21 @@ describe("OrganLabApp", () => {
     expect(screen.getAllByText("Выход").length).toBeGreaterThan(0);
   });
 
+  it("does not mark a factory preset as active when restoring a saved custom patch", () => {
+    localStorage.setItem(
+      CURRENT_STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        graph: {
+          nodes: [{ id: "out", type: "output", x: 0, y: 0, params: { level: 0.5 } }],
+          edges: [],
+        },
+      }),
+    );
+    render(<OrganLabApp />);
+    expect(screen.getByRole("button", { name: "Крипта" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("adds a node from the palette", async () => {
     render(<OrganLabApp />);
     const before = screen.getAllByText(/Узлов \d+/)[0].textContent;

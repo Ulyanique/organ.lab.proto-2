@@ -95,15 +95,24 @@ export function Header({
             {formatClock(elapsed)}
           </span>
         )}
-        {onInspectAudio && (
-          <Button variant="outline" onClick={onInspectAudio} title="Проверить уровень аудиосигнала">
-            Диагностика
-          </Button>
-        )}
-        {onTestAudio && (
-          <Button variant="outline" onClick={onTestAudio} title="Проверить звук напрямую">
-            {running ? "Тест движка" : "Тест звука"}
-          </Button>
+        {(onInspectAudio || onTestAudio) && (
+          <details className="relative">
+            <summary className="cursor-pointer list-none border border-[#2a2a31] px-2.5 py-1.5 text-[10px] uppercase tracking-[0.14em] hover:border-[#55555e]">
+              Звук
+            </summary>
+            <div className="absolute right-0 top-full z-50 mt-1 flex min-w-40 flex-col gap-1 border border-[#2a2a31] bg-[#101014] p-2">
+              {onInspectAudio && (
+                <Button variant="outline" onClick={onInspectAudio}>
+                  Диагностика
+                </Button>
+              )}
+              {onTestAudio && (
+                <Button variant="outline" onClick={onTestAudio}>
+                  {running ? "Тест движка" : "Тест звука"}
+                </Button>
+              )}
+            </div>
+          </details>
         )}
         <Button
           variant="solid"
