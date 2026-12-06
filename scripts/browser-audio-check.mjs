@@ -165,6 +165,26 @@ try {
     "output frequently silent with both organs at 16 voices",
   );
 
+  for (let i = 0; i < 2; i++) {
+    await allVoices.nth(i).focus();
+    while (Number(await allVoices.nth(i).getAttribute("aria-valuenow")) < 24)
+      await allVoices.nth(i).press("ArrowRight");
+    assert.equal(await allVoices.nth(i).getAttribute("aria-valuenow"), "24");
+  }
+  let maximumNonzero = 0;
+  for (let i = 0; i < duration; i++) {
+    await page.waitForTimeout(1000);
+    const output = await page.evaluate(
+      async () => (await import("/src/audio/engine.ts")).engine.outputDiagnostics().output,
+    );
+    if (output > 0.0001) maximumNonzero++;
+  }
+  console.log(`24+24 voices: nonzero ${maximumNonzero}/${duration}`);
+  assert(
+    maximumNonzero >= Math.ceil(duration * 0.7),
+    "output frequently silent at maximum polyphony",
+  );
+
   for (const name of ["Крипта", "Ночная служба", "Бездна"]) {
     await page.getByRole("button", { name, exact: true }).click();
     // The context is imported from the running app, not a mocked AudioContext.

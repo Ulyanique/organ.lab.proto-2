@@ -140,4 +140,4 @@ export function installFakeAudioContext(): FakeAudioContext {
 }
 
 export type { FakeAudioContext as FakeAudioContextType };
-export { FakeGain, FakeOscillator, FakeNode, FakeParam, FakeAnalyser };
+export { FakeGain, FakeOscillator, FakeNode, FakeParam, FakeAnalyser, FakeStereoPanner };

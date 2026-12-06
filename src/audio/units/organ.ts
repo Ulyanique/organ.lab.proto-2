@@ -84,6 +84,9 @@ interface Voice {
   /** Scheduled start and end, including the release tail. */
   start: number;
   end: number;
+  /** Disconnect after the release is effectively silent. */
+  parkAt: number;
+  connected: boolean;
   /**
    * Pipe registers. `registers[0]` is always the main set at the written pitch.
    * `registers[1]` is the 4′ coupler (+12 semitones), `registers[2]` the 16′ coupler (−12).
@@ -369,7 +372,6 @@ export class OrganUnit extends Unit implements NoteReceiver {
     envelope.gain.value = 0;
     const panner = ctx.createStereoPanner();
     envelope.connect(panner);
-    panner.connect(this.bus);
 
     const registers: Pipe[][] = [this.buildRegister(), [], []];
     this.connectRegister(registers[0], envelope, false); // main: sounds
@@ -393,6 +395,8 @@ export class OrganUnit extends Unit implements NoteReceiver {
       midi: null,
       start: 0,
       end: 0,
+      parkAt: 0,
+      connected: false,
       registers,
       envelope,
       panner,
@@ -469,9 +473,16 @@ export class OrganUnit extends Unit implements NoteReceiver {
         gain.linearRampToValueAtTime(0, start - 0.001);
       }
     }
+    if (!voice.connected) {
+      voice.panner.connect(this.bus);
+      voice.connected = true;
+    }
     voice.midi = midi;
     voice.start = start;
     voice.end = end + release;
+    // Release uses a release/4 time constant. Wait eight time constants and
+    // allow chiff to finish before detaching, so parking cannot cut a tail.
+    voice.parkAt = Math.max(end + release * 2, start + 0.25);
     voice.panner.pan.setValueAtTime(this.rng.range(-0.4, 0.4), start);
     const ensemble = this.num("ensemble");
     const coupler4On = this.num("coupler4") > 0.5;
@@ -578,6 +589,16 @@ export class OrganUnit extends Unit implements NoteReceiver {
     return (this.voices.find((voice) => voice.midi === midi)?.registers[0] ?? []).map(
       (p) => p.gain,
     );
+  }
+
+  /** Detach silent slots from the render graph; their prebuilt pipes are reused. */
+  parkIdleVoices(now: number): void {
+    for (const voice of this.voices) {
+      if (voice.connected && now >= voice.parkAt) {
+        voice.panner.disconnect(this.bus);
+        voice.connected = false;
+      }
+    }
   }
 
   /** Approximate voices whose scheduled attack or release is currently audible. */

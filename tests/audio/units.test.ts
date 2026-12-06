@@ -3,6 +3,7 @@ import {
   installFakeAudioContext,
   type FakeAudioContext,
   type FakeOscillator,
+  type FakeStereoPanner,
 } from "../fakes/audioContext";
 import {
   buildImpulseResponse,
@@ -55,6 +56,22 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.noteOn(60, 1, 1, 0.5);
     expect(fake.createOscillator.mock.calls.length).toBe(1 + 8 * HARMONICS.length);
     expect(organ.ranks).toBe(HARMONICS.length);
+    organ.dispose();
+  });
+
+  it("keeps unused voices disconnected and parks a voice after its release", () => {
+    const organ = make({ polyphony: 2, release: 1 });
+    const panners = fake.createStereoPanner.mock.results.map((r) => r.value as FakeStereoPanner);
+    expect(panners.every((panner) => panner.connect.mock.calls.length === 0)).toBe(true);
+    organ.noteOn(60, 0, 1, 1);
+    expect(panners[0].connect).toHaveBeenCalledTimes(1);
+    expect(panners[1].connect).not.toHaveBeenCalled();
+    organ.parkIdleVoices(2.9);
+    expect(panners[0].disconnect).not.toHaveBeenCalled();
+    organ.parkIdleVoices(3);
+    expect(panners[0].disconnect).toHaveBeenCalledTimes(1);
+    organ.noteOn(60, 4, 1, 1);
+    expect(panners[0].connect).toHaveBeenCalledTimes(2);
     organ.dispose();
   });
 

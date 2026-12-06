@@ -183,6 +183,9 @@ export class Engine implements UnitHost {
   private tick(): void {
     if (!this.ctxInternal || !this.isRunning) return;
     const now = this.ctxInternal.currentTime;
+    for (const unit of this.runtime.units.values()) {
+      if (unit instanceof OrganUnit) unit.parkIdleVoices(now);
+    }
     const windows = new Map<object, Win | null>();
     for (const generator of this.runtime.generators) {
       const transport = generator.clock?.getTransport() ?? this.defaultTransport;

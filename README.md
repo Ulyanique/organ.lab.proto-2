@@ -229,3 +229,9 @@ Use the expand button for a large view and Escape to close it. Multiple active
 visualizers consume additional rendering and audio resources. When a voice is
 stolen, its old sound fades briefly before the new pitch, potentially delaying
 that note by up to 25 ms when there is no scheduling lead time.
+
+Idle organ voices are detached from the render graph after their release tails,
+while their preallocated pipes remain available for reuse. The polyphony setting
+is a maximum, not a target number of sounding voices. High settings, many active
+notes, or enabled couplers can still overload some audio devices; scheduler delay
+is not a measurement of audio-thread load.
