@@ -440,7 +440,9 @@ describe("OrganLabApp", () => {
       const canvas = document.querySelector("[data-bg]") as HTMLElement;
       fireEvent.contextMenu(canvas, { clientX: 99999, clientY: 99999 });
       const menu = screen.getByRole("menu");
-      expect(Number.parseInt(menu.style.left, 10)).toBeLessThanOrEqual(window.innerWidth);
+      expect(
+        Number.parseInt((menu.closest("[data-context-menu]") as HTMLElement).style.left, 10),
+      ).toBeLessThanOrEqual(window.innerWidth);
     });
   });
 

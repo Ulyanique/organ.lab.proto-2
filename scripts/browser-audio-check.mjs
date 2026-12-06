@@ -95,10 +95,15 @@ try {
   // Adding nodes remains possible without a permanent sidebar.
   const before = await page.locator("[data-node-id]").count();
   await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
-  await page.getByRole("menuitem", { name: "Фильтр", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "Поиск узлов" });
+  await search.fill("filter");
+  assert.equal(await page.getByRole("menuitem", { name: "Фильтр", exact: true }).count(), 1);
+  assert.equal(await page.getByRole("menuitem", { name: "Орган", exact: true }).count(), 0);
+  await search.press("Enter");
   assert.equal(await page.locator("[data-node-id]").count(), before + 1);
   await page.locator("[data-bg]").click({ button: "right", position: { x: 15, y: 15 } });
-  await page.getByRole("menuitem", { name: "Спектрограмма", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Поиск узлов" }).fill("spectrogram");
+  await page.getByRole("searchbox", { name: "Поиск узлов" }).press("Enter");
   const spectrogram = page
     .locator("[data-node-id]")
     .filter({ has: page.locator('[data-visualization="spectrogram"]') });

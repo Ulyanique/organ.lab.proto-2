@@ -533,6 +533,7 @@ export function PatchCanvas({
 
       {menu && onCommand && (
         <ContextMenu
+          key={`${menu.x}:${menu.y}:${menu.target?.kind ?? "canvas"}:${menu.target && "id" in menu.target ? menu.target.id : ""}`}
           request={menu}
           items={menuItems}
           pointer={pointer}

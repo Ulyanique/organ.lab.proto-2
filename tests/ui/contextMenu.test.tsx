@@ -34,8 +34,8 @@ describe("context menu widget", () => {
     const menu = screen.getByRole("menu");
     expect(menu).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
-    // Focus goes into the menu so the keyboard works immediately.
-    expect(menu).toHaveFocus();
+    // Fine-pointer users can type immediately.
+    expect(screen.getByRole("searchbox", { name: "Поиск узлов" })).toHaveFocus();
   });
 
   it("renders headings and separators as non-interactive text", () => {
@@ -86,6 +86,60 @@ describe("context menu widget", () => {
     expect(onAction).not.toHaveBeenCalledWith("history:redo");
   });
 
+  it("filters by name, category and type while keeping other actions available", async () => {
+    const user = userEvent.setup();
+    const { onAction } = setup();
+    const search = screen.getByRole("searchbox", { name: "Поиск узлов" });
+    await user.type(search, "спектрограмма");
+    expect(screen.getByRole("menuitem", { name: "Спектрограмма" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Орган" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /Вписать патч/ })).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(onAction).toHaveBeenCalledWith("node-add:spectrogram");
+  });
+
+  it("searches Latin type ids and protects Enter when nothing matches", async () => {
+    const user = userEvent.setup();
+    const { onAction } = setup();
+    const search = screen.getByRole("searchbox", { name: "Поиск узлов" });
+    await user.type(search, "scope");
+    expect(screen.getByRole("menuitem", { name: "Осциллограф" })).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "неттакогоузла");
+    expect(screen.getByRole("status")).toHaveTextContent("Узлы не найдены");
+    await user.keyboard("{Enter}");
+    expect(onAction).not.toHaveBeenCalled();
+    await user.clear(search);
+    expect(screen.getByRole("menuitem", { name: "Орган" })).toBeInTheDocument();
+  });
+
+  it("supports category search and keyboard navigation through filtered results", async () => {
+    const user = userEvent.setup();
+    const { onAction } = setup();
+    const search = screen.getByRole("searchbox", { name: "Поиск узлов" });
+    await user.type(search, "визуализация");
+    expect(screen.getByRole("menuitem", { name: "Спектр" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Осциллограф" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Спектрограмма" })).toBeInTheDocument();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(onAction).toHaveBeenCalledWith("node-add:scope");
+  });
+
+  it("does not add search to a node-specific menu", () => {
+    setup({
+      request: { x: 10, y: 10, target: { kind: "node", id: "o" } },
+      items: nodeMenu({ node: createNode("organ", 0, 0), selectionSize: 1, hasClipboard: false }),
+    });
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    expect(screen.getByRole("menu")).toHaveFocus();
+  });
+
+  it("does not auto-open the touch keyboard and leaves node menus unchanged", () => {
+    setup({ pointer: "coarse" });
+    expect(screen.getByRole("menu")).toHaveFocus();
+    expect(screen.getByRole("searchbox")).not.toHaveFocus();
+  });
+
   it("closes on Escape", async () => {
     const { onClose } = setup();
     await userEvent.keyboard("{Escape}");
@@ -115,7 +169,7 @@ describe("context menu widget", () => {
       />,
     );
     const menus = screen.getAllByRole("menu");
-    const menu = menus[menus.length - 1]!;
+    const menu = menus[menus.length - 1]!.closest("[data-context-menu]") as HTMLElement;
     // A menu opened at the very corner must still be visible.
     expect(parseFloat(menu.style.left)).toBeLessThanOrEqual(window.innerWidth);
     expect(parseFloat(menu.style.top)).toBeLessThanOrEqual(window.innerHeight);
