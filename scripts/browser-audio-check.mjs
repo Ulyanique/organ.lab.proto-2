@@ -123,6 +123,48 @@ try {
   assert.match(await page.getByText(/^Голосов:/).textContent(), /Голосов: \d+/);
   console.log("PASS: polyphony, status, canvas menu and expanded visualization");
 
+  // Reproduce the reported configuration: both organs at 16 voices and 1 s attack.
+  const allVoices = page.getByRole("slider", { name: "Голоса органа" });
+  const attacks = page.getByRole("slider", { name: "Атака" });
+  assert.equal(await allVoices.count(), 2);
+  assert.equal(await attacks.count(), 2);
+  for (let i = 0; i < 2; i++) {
+    const slider = allVoices.nth(i);
+    await slider.focus();
+    while (Number(await slider.getAttribute("aria-valuenow")) < 16)
+      await slider.press("ArrowRight");
+    assert.equal(await slider.getAttribute("aria-valuenow"), "16");
+    // Set via the same keyboard interface as a user, preserving the slider's range.
+    const attack = attacks.nth(i);
+    await attack.focus();
+    await attack.press("Home");
+    while (Number(await attack.getAttribute("aria-valuenow")) < 1) await attack.press("ArrowRight");
+    assert(Math.abs(Number(await attack.getAttribute("aria-valuenow")) - 1) <= 0.11);
+  }
+  const stressPeaks = [];
+  const stressTimes = [];
+  const stressWall = Date.now();
+  for (let i = 0; i < duration; i++) {
+    await page.waitForTimeout(1000);
+    const sample = await page.evaluate(async () => {
+      const engine = (await import("/src/audio/engine.ts")).engine;
+      return {
+        ...engine.outputDiagnostics(),
+        time: engine.context.currentTime,
+        status: engine.status(),
+      };
+    });
+    stressPeaks.push(sample.output);
+    stressTimes.push(sample.time);
+  }
+  console.log(
+    `16+16 voices: nonzero ${stressPeaks.filter((peak) => peak > 0.0001).length}/${duration}, audio clock ${(stressTimes.at(-1) - stressTimes[0]).toFixed(1)}s / ${((Date.now() - stressWall) / 1000 - 1).toFixed(1)}s`,
+  );
+  assert(
+    stressPeaks.filter((peak) => peak > 0.0001).length >= Math.ceil(duration * 0.7),
+    "output frequently silent with both organs at 16 voices",
+  );
+
   for (const name of ["Крипта", "Ночная служба", "Бездна"]) {
     await page.getByRole("button", { name, exact: true }).click();
     // The context is imported from the running app, not a mocked AudioContext.
