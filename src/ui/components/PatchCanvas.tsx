@@ -95,7 +95,14 @@ export function PatchCanvas({
 }: PatchCanvasProps) {
   const [wire, setWire] = useState<WireDrag | null>(null);
   const wireCleanup = useRef<(() => void) | null>(null);
-  useEffect(() => () => wireCleanup.current?.(), []);
+  const dragCleanup = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      wireCleanup.current?.();
+      dragCleanup.current?.();
+    },
+    [],
+  );
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(
     null,
   );
@@ -116,9 +123,44 @@ export function PatchCanvas({
   // edits, while each gesture still snapshots the current graph and camera.
   const gestureState = useLatest({ graph, nodeMap, selection, pointerToWorld, zoom: view.z });
 
+  // Only the pointer that began a drag may move, finish, or cancel it.
+  const trackDrag = useCallback(
+    (
+      pointerId: number,
+      onMove: (event: PointerEvent) => void,
+      onEnd: (event: PointerEvent) => void,
+      onCancel: () => void = () => {},
+    ) => {
+      const move = (event: PointerEvent) => {
+        if (event.pointerId === pointerId) onMove(event);
+      };
+      const cleanup = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        dragCleanup.current = null;
+      };
+      const up = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return;
+        cleanup();
+        onEnd(event);
+      };
+      const cancel = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return;
+        cleanup();
+        onCancel();
+      };
+      dragCleanup.current = cleanup;
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+    },
+    [],
+  );
+
   /* ── background: pan, marquee or clear selection ── */
   const handleBackgroundPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget || event.button !== 0) return;
+    if (event.target !== event.currentTarget || event.button !== 0 || dragCleanup.current) return;
 
     // Shift-drag draws a selection box instead of panning.
     if (event.shiftKey) {
@@ -135,8 +177,6 @@ export function PatchCanvas({
         setMarquee({ x: box.x, y: box.y, w: box.width, h: box.height });
       };
       const up = (upEvent: PointerEvent) => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
         setMarquee(null);
         if (!moved) {
           onSelect({ ids: [], primary: null });
@@ -151,8 +191,7 @@ export function PatchCanvas({
         const ids = idsInBox(boxes, box);
         onSelect({ ids, primary: ids[0] ?? null });
       };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      trackDrag(event.pointerId, move, up, () => setMarquee(null));
       return;
     }
 
@@ -168,19 +207,16 @@ export function PatchCanvas({
       onViewChange({ ...start, x: start.x + dx, y: start.y + dy });
     };
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
       // A plain click on empty canvas clears the selection.
       if (!dragged) onSelect({ ids: [], primary: null });
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    trackDrag(event.pointerId, move, up);
   };
 
   /* ── node dragging (single or whole selection) ── */
   const handleHeaderPointerDown = useCallback(
     (event: ReactPointerEvent, node: NodeData) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || dragCleanup.current) return;
       const { graph, selection, zoom } = gestureState.current;
       event.preventDefault();
 
@@ -226,14 +262,9 @@ export function PatchCanvas({
         if (moves.length === 1 && moves[0]) onMove(moves[0].id, moves[0].x, moves[0].y);
         else onMoveMany(moves);
       };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      trackDrag(event.pointerId, move, () => {});
     },
-    [gestureState, onMove, onMoveMany, onSelect],
+    [gestureState, onMove, onMoveMany, onSelect, trackDrag],
   );
 
   /* ── wiring ── */

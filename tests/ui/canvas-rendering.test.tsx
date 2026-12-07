@@ -211,3 +211,77 @@ describe("cable gesture lifecycle", () => {
     expect(common.onConnect).not.toHaveBeenCalled();
   });
 });
+
+describe("canvas drag lifecycle", () => {
+  const pointer = (type: string, id: number, x = 0, y = 0, shiftKey = false) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, {
+      pointerId: id,
+      pointerType: "mouse",
+      button: 0,
+      clientX: x,
+      clientY: y,
+      shiftKey,
+    });
+    return event;
+  };
+
+  it("cancels marquee without changing selection and ignores other pointers", () => {
+    const common = props();
+    const { container } = render(<PatchCanvas {...common} graph={{ nodes: [], edges: [] }} />);
+    const canvas = container.querySelector("[data-bg]")!;
+    act(() => {
+      canvas.dispatchEvent(pointer("pointerdown", 1, 0, 0, true));
+      window.dispatchEvent(pointer("pointermove", 1, 40, 40));
+      window.dispatchEvent(pointer("pointerup", 2, 40, 40));
+    });
+    expect(container.querySelector("[data-marquee]")).not.toBeNull();
+    expect(common.onSelect).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(pointer("pointercancel", 1));
+      window.dispatchEvent(pointer("pointerup", 1, 40, 40));
+    });
+    expect(container.querySelector("[data-marquee]")).toBeNull();
+    expect(common.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("stops panning when cancelled and does not treat cancellation as a click", () => {
+    const common = props();
+    const { container } = render(<PatchCanvas {...common} graph={{ nodes: [], edges: [] }} />);
+    const canvas = container.querySelector("[data-bg]")!;
+    act(() => {
+      canvas.dispatchEvent(pointer("pointerdown", 1));
+      window.dispatchEvent(pointer("pointermove", 2, 20, 0));
+      window.dispatchEvent(pointer("pointercancel", 1));
+      window.dispatchEvent(pointer("pointermove", 1, 40, 0));
+      window.dispatchEvent(pointer("pointerup", 1));
+    });
+    expect(common.onViewChange).not.toHaveBeenCalled();
+    expect(common.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("stops moving nodes after cancellation and removes listeners on unmount", () => {
+    const common = props();
+    const node = createNode("output", 0, 0, {}, "first");
+    const { container, unmount } = render(
+      <PatchCanvas {...common} graph={{ nodes: [node], edges: [] }} />,
+    );
+    const header = container.querySelector('[data-node-id="first"] > div')!;
+    act(() => {
+      header.dispatchEvent(pointer("pointerdown", 1));
+      window.dispatchEvent(pointer("pointermove", 1, 20, 0));
+      window.dispatchEvent(pointer("pointercancel", 1));
+      window.dispatchEvent(pointer("pointermove", 1, 40, 0));
+    });
+    expect(common.onMove).toHaveBeenCalledTimes(1);
+    act(() => {
+      header.dispatchEvent(pointer("pointerdown", 2));
+    });
+    unmount();
+    act(() => {
+      window.dispatchEvent(pointer("pointermove", 2, 60, 0));
+      window.dispatchEvent(pointer("pointerup", 2));
+    });
+    expect(common.onMove).toHaveBeenCalledTimes(1);
+  });
+});
