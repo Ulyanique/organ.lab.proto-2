@@ -49,6 +49,9 @@ export interface PatchCanvasProps {
     canUndo: boolean;
     canRedo: boolean;
   };
+  /** Lets the viewport cancel a one-pointer pan before a pinch begins. */
+  pinchStartRef?: RefObject<(() => void) | null>;
+  pinchingRef?: RefObject<boolean>;
   /** Pointer kind, for hit-target sizing in the menu. */
   pointer?: "fine" | "coarse";
 }
@@ -91,11 +94,14 @@ export function PatchCanvas({
   onNavigate,
   onCommand,
   menuFlags = { hasClipboard: false, canUndo: false, canRedo: false },
+  pinchStartRef,
+  pinchingRef,
   pointer = "fine",
 }: PatchCanvasProps) {
   const [wire, setWire] = useState<WireDrag | null>(null);
   const wireCleanup = useRef<(() => void) | null>(null);
   const dragCleanup = useRef<(() => void) | null>(null);
+  const abortBackgroundDrag = useRef<(() => void) | null>(null);
   useEffect(
     () => () => {
       wireCleanup.current?.();
@@ -130,6 +136,7 @@ export function PatchCanvas({
       onMove: (event: PointerEvent) => void,
       onEnd: (event: PointerEvent) => void,
       onCancel: () => void = () => {},
+      background = false,
     ) => {
       const move = (event: PointerEvent) => {
         if (event.pointerId === pointerId) onMove(event);
@@ -139,6 +146,7 @@ export function PatchCanvas({
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", cancel);
         dragCleanup.current = null;
+        abortBackgroundDrag.current = null;
       };
       const up = (event: PointerEvent) => {
         if (event.pointerId !== pointerId) return;
@@ -151,6 +159,12 @@ export function PatchCanvas({
         onCancel();
       };
       dragCleanup.current = cleanup;
+      if (background) {
+        abortBackgroundDrag.current = () => {
+          cleanup();
+          onCancel();
+        };
+      }
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", cancel);
@@ -160,7 +174,13 @@ export function PatchCanvas({
 
   /* ── background: pan, marquee or clear selection ── */
   const handleBackgroundPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget || event.button !== 0 || dragCleanup.current) return;
+    if (
+      event.target !== event.currentTarget ||
+      event.button !== 0 ||
+      dragCleanup.current ||
+      pinchingRef?.current
+    )
+      return;
 
     // Shift-drag draws a selection box instead of panning.
     if (event.shiftKey) {
@@ -191,7 +211,7 @@ export function PatchCanvas({
         const ids = idsInBox(boxes, box);
         onSelect({ ids, primary: ids[0] ?? null });
       };
-      trackDrag(event.pointerId, move, up, () => setMarquee(null));
+      trackDrag(event.pointerId, move, up, () => setMarquee(null), true);
       return;
     }
 
@@ -210,7 +230,7 @@ export function PatchCanvas({
       // A plain click on empty canvas clears the selection.
       if (!dragged) onSelect({ ids: [], primary: null });
     };
-    trackDrag(event.pointerId, move, up);
+    trackDrag(event.pointerId, move, up, undefined, true);
   };
 
   /* ── node dragging (single or whole selection) ── */
@@ -387,12 +407,24 @@ export function PatchCanvas({
    * cancelled by any travel or early release.
    */
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const clearLongPress = () => {
+  const clearLongPress = useCallback(() => {
     if (longPress.current) {
       window.clearTimeout(longPress.current.timer);
       longPress.current = null;
     }
-  };
+  }, []);
+  useEffect(() => () => clearLongPress(), [clearLongPress]);
+  useEffect(() => {
+    if (!pinchStartRef) return;
+    const abort = () => {
+      abortBackgroundDrag.current?.();
+      clearLongPress();
+    };
+    pinchStartRef.current = abort;
+    return () => {
+      if (pinchStartRef.current === abort) pinchStartRef.current = null;
+    };
+  }, [pinchStartRef, clearLongPress]);
 
   const startLongPress = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -408,7 +440,7 @@ export function PatchCanvas({
         }, 450),
       };
     },
-    [openMenuAt],
+    [openMenuAt, clearLongPress],
   );
 
   const menuItems = useMemo(() => {

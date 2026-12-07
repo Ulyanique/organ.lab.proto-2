@@ -69,7 +69,9 @@ manual listening remains necessary.
 - **Space** — start / stop. **Ctrl+Z / Ctrl+Shift+Z** — undo / redo. **F** — fit the patch.
 - **Drag from a port to another port** to patch a cable; drag a _connected_ input to
   detach and move the cable.
-- **Wheel** — zoom around the pointer. **Drag the background** — pan.
+- **Wheel** — zoom around the pointer. **Drag the background** — pan. On touch screens,
+  pinch with two fingers on empty canvas to zoom; after lifting a finger, start a new
+  drag to pan again.
 - **Click a node** to select it, **Shift+click** to extend, **Shift+drag** on empty canvas to
   marquee-select, **Ctrl/Cmd+A** to select all. **↑↓←→** nudges the selection (Shift = 24 px),
   **Delete** removes it — each gesture is one undo step.

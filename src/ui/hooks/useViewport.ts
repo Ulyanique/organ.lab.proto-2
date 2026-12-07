@@ -13,6 +13,9 @@ export interface Viewport {
   size: () => Size;
   /** Container size in screen pixels, kept current via ResizeObserver. */
   boxSize: Size;
+  /** Called synchronously when two background touches begin a pinch. */
+  pinchStartRef: React.RefObject<(() => void) | null>;
+  pinchingRef: React.RefObject<boolean>;
   /** Put a world-space point in the middle of the viewport (minimap navigation). */
   centerOn: (center: { x: number; y: number }) => void;
 }
@@ -23,6 +26,8 @@ export function useViewport(
   nodes: readonly NodeData[],
 ): Viewport {
   const [view, setView] = useState<View>(IDENTITY_VIEW);
+  const pinchStartRef = useRef<(() => void) | null>(null);
+  const pinchingRef = useRef(false);
   const [boxSize, setBoxSize] = useState<Size>({ width: 0, height: 0 });
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -119,9 +124,11 @@ export function useViewport(
     };
 
     const onDown = (event: PointerEvent) => {
-      if (event.pointerType === "mouse") return;
+      if (event.pointerType === "mouse" || event.target !== el || points.size >= 2) return;
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (points.size === 2) {
+        pinchingRef.current = true;
+        pinchStartRef.current?.();
         startDistance = distance();
         // Read the live view from the ref: `setView` is processed on the next
         // render, so capturing the start state inside its updater would leave the
@@ -152,7 +159,10 @@ export function useViewport(
 
     const onUp = (event: PointerEvent) => {
       points.delete(event.pointerId);
-      if (points.size < 2) startDistance = 0;
+      if (points.size < 2) {
+        startDistance = 0;
+        pinchingRef.current = false;
+      }
     };
 
     el.addEventListener("pointerdown", onDown);
@@ -160,6 +170,7 @@ export function useViewport(
     el.addEventListener("pointerup", onUp);
     el.addEventListener("pointercancel", onUp);
     return () => {
+      pinchingRef.current = false;
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
@@ -174,7 +185,18 @@ export function useViewport(
     fitOnce.current();
   }, []);
 
-  return { view, viewRef, setView, fit, zoomBy, size, boxSize, centerOn };
+  return {
+    view,
+    viewRef,
+    setView,
+    fit,
+    zoomBy,
+    size,
+    boxSize,
+    centerOn,
+    pinchStartRef,
+    pinchingRef,
+  };
 }
 
 /** Screen-space delta → world-space delta for the current zoom. */

@@ -228,6 +228,8 @@ export function OrganLabApp() {
           <PatchCanvas
             graph={session.graph}
             view={viewport.view}
+            pinchStartRef={viewport.pinchStartRef}
+            pinchingRef={viewport.pinchingRef}
             containerRef={containerRef}
             onViewChange={viewport.setView}
             onMove={session.moveNode}
