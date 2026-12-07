@@ -124,3 +124,90 @@ describe("memoized canvas gestures", () => {
     }
   });
 });
+
+describe("cable gesture lifecycle", () => {
+  const pointer = (type: string, id: number) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, { pointerId: id, button: 0, clientX: 50, clientY: 50 });
+    return event;
+  };
+
+  it("ignores other pointers and clears the preview on cancellation without connecting", () => {
+    const common = props();
+    const source = createNode("filter", 0, 0, {}, "source");
+    const target = createNode("output", 300, 0, {}, "target");
+    const { container } = render(
+      <PatchCanvas {...common} graph={{ nodes: [source, target], edges: [] }} />,
+    );
+    const output = container.querySelector('[data-node="source"][data-direction="out"]')!;
+    const input = container.querySelector('[data-node="target"][data-direction="in"]')!;
+    act(() => {
+      output.dispatchEvent(pointer("pointerdown", 1));
+      input.dispatchEvent(pointer("pointerdown", 2));
+      window.dispatchEvent(pointer("pointercancel", 2));
+    });
+    expect(container.querySelector('path[stroke="#ffffff"]')).not.toBeNull();
+    act(() => {
+      window.dispatchEvent(pointer("pointercancel", 1));
+    });
+    expect(container.querySelector('path[stroke="#ffffff"]')).toBeNull();
+    expect(common.onConnect).not.toHaveBeenCalled();
+    expect(common.onDisconnect).not.toHaveBeenCalled();
+  });
+
+  it("connects only when the initiating pointer is released and allows another drag", () => {
+    const common = props();
+    const source = createNode("filter", 0, 0, {}, "source");
+    const target = createNode("output", 300, 0, {}, "target");
+    const { container } = render(
+      <PatchCanvas {...common} graph={{ nodes: [source, target], edges: [] }} />,
+    );
+    const output = container.querySelector('[data-node="source"][data-direction="out"]')!;
+    const input = container.querySelector('[data-node="target"][data-direction="in"]')!;
+    const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => input });
+    try {
+      act(() => {
+        output.dispatchEvent(pointer("pointerdown", 1));
+        window.dispatchEvent(pointer("pointerup", 2));
+      });
+      expect(common.onConnect).not.toHaveBeenCalled();
+      expect(container.querySelector('path[stroke="#ffffff"]')).not.toBeNull();
+      act(() => {
+        window.dispatchEvent(pointer("pointerup", 1));
+      });
+      expect(common.onConnect).toHaveBeenCalledWith(
+        { node: "source", port: 0, dir: "out" },
+        { node: "target", port: 0, dir: "in" },
+      );
+      act(() => {
+        output.dispatchEvent(pointer("pointerdown", 3));
+        window.dispatchEvent(pointer("pointercancel", 3));
+      });
+      expect(common.onConnect).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('path[stroke="#ffffff"]')).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(document, "elementFromPoint", original);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+  });
+
+  it("removes global listeners when unmounted during a cable drag", () => {
+    const common = props();
+    const source = createNode("filter", 0, 0, {}, "source");
+    const { container, unmount } = render(
+      <PatchCanvas {...common} graph={{ nodes: [source], edges: [] }} />,
+    );
+    const output = container.querySelector('[data-node="source"][data-direction="out"]')!;
+    act(() => {
+      output.dispatchEvent(pointer("pointerdown", 1));
+    });
+    unmount();
+    act(() => {
+      window.dispatchEvent(pointer("pointermove", 1));
+      window.dispatchEvent(pointer("pointerup", 1));
+      window.dispatchEvent(pointer("pointercancel", 1));
+    });
+    expect(common.onConnect).not.toHaveBeenCalled();
+  });
+});

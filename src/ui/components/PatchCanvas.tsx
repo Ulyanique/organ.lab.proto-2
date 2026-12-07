@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -93,6 +94,8 @@ export function PatchCanvas({
   pointer = "fine",
 }: PatchCanvasProps) {
   const [wire, setWire] = useState<WireDrag | null>(null);
+  const wireCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => wireCleanup.current?.(), []);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(
     null,
   );
@@ -236,9 +239,10 @@ export function PatchCanvas({
   /* ── wiring ── */
   const handlePortPointerDown = useCallback(
     (event: ReactPointerEvent, node: NodeData, direction: PortDirection, index: number) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || wireCleanup.current) return;
       event.stopPropagation();
       event.preventDefault();
+      const pointerId = event.pointerId;
       const { graph, nodeMap, pointerToWorld } = gestureState.current;
 
       let from: PortRef = { node: node.id, port: index, dir: direction };
@@ -261,15 +265,28 @@ export function PatchCanvas({
 
       setWire({ from, type, ...pointerToWorld(event.clientX, event.clientY) });
 
-      const move = (moveEvent: PointerEvent) =>
+      const move = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== pointerId) return;
         setWire((current) =>
           current
             ? { ...current, ...pointerToWorld(moveEvent.clientX, moveEvent.clientY) }
             : current,
         );
-      const up = (upEvent: PointerEvent) => {
+      };
+      const cleanup = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        wireCleanup.current = null;
+      };
+      const cancel = (cancelEvent: PointerEvent) => {
+        if (cancelEvent.pointerId !== pointerId) return;
+        cleanup();
+        setWire(null);
+      };
+      const up = (upEvent: PointerEvent) => {
+        if (upEvent.pointerId !== pointerId) return;
+        cleanup();
         setWire(null);
         const target = (
           document.elementFromPoint(upEvent.clientX, upEvent.clientY) as HTMLElement | null
@@ -281,8 +298,10 @@ export function PatchCanvas({
           dir: target.dataset.direction as PortDirection,
         });
       };
+      wireCleanup.current = cleanup;
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
     },
     [gestureState, onConnect, onDisconnect],
   );
