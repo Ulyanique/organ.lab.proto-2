@@ -138,11 +138,16 @@ Werckmeister III plays at A = 437 Hz and the whole organ sits 11.7 cents flat of
 (a test caught exactly that). Temperament maths lives in `src/core/temperament.ts` and is pure;
 the tables are checked against published values, never against the implementation's own output.
 
-**Nothing is allocated on the audio path.** Voices are a fixed pool built in `onParams`, never
-in `noteOn`: `tests/audio/units.test.ts` asserts zero oscillator/gain/panner/filter/buffer
-allocations across 64 notes. Envelopes start at silence with `setValueAtTime(0, start)` —
-scheduling `.value` there pins a stale 0 over the attack and swallows it. If you need a new
-sound, make it part of the voice, not part of the note.
+**Keep voice allocation bounded and avoid unnecessary work during scheduling.** Organ
+polyphony is configurable from 1 to 24 (default 8). The initial pool is built in
+`onParams` up to eight voices; larger spare pools grow one voice per timer task.
+If a note arrives before warming finishes, `noteOn` can create a prepared voice on
+demand rather than silently lose polyphony. Once the pool is warm, ordinary notes
+reuse voices. Coupler ranks are created lazily when enabled. Idle voices are detached
+from the render graph after their release tails and reconnected when needed. Preserve
+these behaviors and test both warmed reuse and on-demand growth; do not assume zero
+allocation for every note. Envelopes start at silence with `setValueAtTime(0, start)` —
+scheduling `.value` there pins a stale 0 over the attack and swallows it.
 
 **Every action is reachable without a mouse.** Context menus are data
 (`src/ui/lib/menu.ts`), rendered once by `ContextMenu.tsx`, and dispatched through the same

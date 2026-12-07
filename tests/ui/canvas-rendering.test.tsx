@@ -51,6 +51,44 @@ describe("memoized canvas gestures", () => {
     expect(calls.mock.calls.filter(([id]) => id === "second")).toHaveLength(1);
   });
 
+  it("uses the latest selection, positions and zoom when starting a group drag", () => {
+    const first = createNode("output", 0, 0, {}, "first");
+    const second = createNode("output", 300, 0, {}, "second");
+    const common = props();
+    const { container, rerender } = render(
+      <PatchCanvas {...common} graph={{ nodes: [first, second], edges: [] }} />,
+    );
+    rerender(
+      <PatchCanvas
+        {...common}
+        view={{ x: 0, y: 0, z: 2 }}
+        selection={{ ids: ["first", "second"], primary: "first" }}
+        graph={{
+          nodes: [
+            { ...first, x: 100 },
+            { ...second, x: 400 },
+          ],
+          edges: [],
+        }}
+      />,
+    );
+    const header = container.querySelector('[data-node-id="first"] > div')!;
+    const down = new Event("pointerdown", { bubbles: true, cancelable: true });
+    Object.assign(down, { button: 0, clientX: 0, clientY: 0 });
+    const move = new Event("pointermove");
+    Object.assign(move, { clientX: 40, clientY: 0 });
+    act(() => {
+      header.dispatchEvent(down);
+      window.dispatchEvent(move);
+      window.dispatchEvent(new Event("pointerup"));
+    });
+    expect(common.onMoveMany).toHaveBeenCalledWith([
+      { id: "first", x: 120, y: 0 },
+      { id: "second", x: 420, y: 0 },
+    ]);
+    expect(common.onMove).not.toHaveBeenCalled();
+  });
+
   it("uses the latest connections when starting a port drag after a graph update", () => {
     const first = createNode("filter", 0, 0, {}, "source");
     const second = createNode("output", 300, 0, {}, "target");

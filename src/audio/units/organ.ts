@@ -123,8 +123,9 @@ const VOICE_FADE_SECONDS = 0.06;
 const VOICE_BUILD_INTERVAL_MS = 8;
 
 /**
- * A small preallocated voice pool avoids graph construction during note
- * scheduling. Coupler ranks are created only if the user enables them.
+ * Prepared voices are reused during note scheduling. Spare capacity grows in
+ * separate tasks, but a note can allocate on demand while the pool is warming.
+ * Coupler ranks are created only if the user enables them.
  */
 export class OrganUnit extends Unit implements NoteReceiver {
   private readonly ctx: AudioContext;
