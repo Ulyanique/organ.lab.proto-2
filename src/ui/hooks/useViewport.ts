@@ -117,6 +117,7 @@ export function useViewport(
     let startDistance = 0;
     let startZoom = 1;
     let startView: View = IDENTITY_VIEW;
+    let startAnchor = { x: 0, y: 0 };
 
     const distance = () => {
       const [a, b] = [...points.values()];
@@ -130,6 +131,11 @@ export function useViewport(
         pinchingRef.current = true;
         pinchStartRef.current?.();
         startDistance = distance();
+        const [a, b] = [...points.values()];
+        const rect = el.getBoundingClientRect();
+        if (a && b) {
+          startAnchor = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
+        }
         // Read the live view from the ref: `setView` is processed on the next
         // render, so capturing the start state inside its updater would leave the
         // gesture working from a stale (often identity) view.
@@ -147,13 +153,14 @@ export function useViewport(
       const rect = el.getBoundingClientRect();
       const factor = distance() / startDistance;
       const zoom = clamp(startZoom * factor, MIN_ZOOM, MAX_ZOOM);
-      // Keep the point between the fingers stationary while the spread changes.
+      // Keep the original midpoint's world point under the current midpoint,
+      // allowing the pair of fingers to translate as well as zoom.
       const anchor = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
       const k = zoom / startView.z;
       setView({
         z: zoom,
-        x: anchor.x - (anchor.x - startView.x) * k,
-        y: anchor.y - (anchor.y - startView.y) * k,
+        x: anchor.x - (startAnchor.x - startView.x) * k,
+        y: anchor.y - (startAnchor.y - startView.y) * k,
       });
     };
 
@@ -165,16 +172,23 @@ export function useViewport(
       }
     };
 
-    el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onUp);
-    return () => {
+    const reset = () => {
+      points.clear();
+      startDistance = 0;
       pinchingRef.current = false;
+    };
+    el.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", reset);
+    return () => {
+      reset();
       el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", reset);
     };
   }, [containerRef]);
 
