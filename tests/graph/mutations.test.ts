@@ -67,6 +67,12 @@ describe("graph mutations", () => {
     expect(next.edges).toHaveLength(0);
   });
 
+  it("does not record unchanged numeric or array parameters", () => {
+    const organ = nodeById(graph, "organ")!;
+    expect(patchParams(graph, "organ", { polyphony: organ.params.polyphony })).toBe(graph);
+    expect(patchParams(graph, "organ", { bars: [...(organ.params.bars as number[])] })).toBe(graph);
+  });
+
   it("patches params shallowly", () => {
     const next = patchParams(graph, "clock", { bpm: 100 });
     expect(nodeById(next, "clock")!.params.bpm).toBe(100);

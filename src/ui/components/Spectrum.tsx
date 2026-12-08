@@ -263,7 +263,7 @@ export function Spectrum({
   height: number;
   speed: number;
   connected: boolean;
-  onSpeedChange: (speed: number) => void;
+  onSpeedChange: (speed: number, group?: symbol) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [paused, setPaused] = useState(false);

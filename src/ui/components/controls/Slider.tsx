@@ -3,11 +3,12 @@ import { clamp } from "../../../core/math";
 import type { SliderSpec } from "../../../graph/specTypes";
 import { formatSliderValue } from "../../lib/format";
 import { capturePointer, hasPointerCapture } from "../../lib/pointer";
+import { useControlGesture } from "../../hooks/useControlGesture";
 
 interface SliderProps {
   spec: SliderSpec;
   value: number;
-  onChange: (value: number) => void;
+  onChange: (value: number, group?: symbol) => void;
 }
 
 /**
@@ -27,6 +28,7 @@ interface SliderProps {
  */
 export function Slider({ spec, value, onChange }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const { gesture, begin, end } = useControlGesture();
 
   const toNormalised = (raw: number) =>
     spec.log
@@ -41,11 +43,11 @@ export function Slider({ spec, value, onChange }: SliderProps) {
     return clamp(next, spec.min, spec.max);
   };
 
-  const setFromPointer = (clientX: number) => {
+  const setFromPointer = (clientX: number, group: symbol) => {
     const track = trackRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
-    onChange(fromNormalised(clamp((clientX - rect.left) / rect.width, 0, 1)));
+    onChange(fromNormalised(clamp((clientX - rect.left) / rect.width, 0, 1)), group);
   };
 
   const normalised = clamp(toNormalised(value), 0, 1);
@@ -70,13 +72,27 @@ export function Slider({ spec, value, onChange }: SliderProps) {
         className="relative h-[14px] cursor-ew-resize touch-none"
         onPointerDown={(event) => {
           event.stopPropagation();
+          const group = begin(event.pointerId);
+          if (!group) return;
           capturePointer(event.currentTarget, event.pointerId);
-          setFromPointer(event.clientX);
+          setFromPointer(event.clientX, group);
         }}
         onPointerMove={(event) => {
-          if (hasPointerCapture(event.currentTarget, event.pointerId)) {
-            setFromPointer(event.clientX);
+          if (
+            gesture.current?.pointerId === event.pointerId &&
+            hasPointerCapture(event.currentTarget, event.pointerId)
+          ) {
+            setFromPointer(event.clientX, gesture.current.group);
           }
+        }}
+        onPointerUp={(event) => {
+          end(event.pointerId);
+        }}
+        onPointerCancel={(event) => {
+          end(event.pointerId);
+        }}
+        onLostPointerCapture={(event) => {
+          end(event.pointerId);
         }}
         onDoubleClick={() => onChange(spec.def)}
         onKeyDown={(event) => {

@@ -27,7 +27,7 @@ export interface PatchCanvasProps {
   containerRef: RefObject<HTMLDivElement | null>;
   onViewChange: (view: View) => void;
   onMove: (id: string, x: number, y: number, group: symbol) => void;
-  onParams: (id: string, patch: Params) => void;
+  onParams: (id: string, patch: Params, group?: symbol) => void;
   onRemove: (id: string) => void;
   onConnect: (from: PortRef, to: PortRef) => void;
   onRewire: (id: string, to: PortRef) => void;

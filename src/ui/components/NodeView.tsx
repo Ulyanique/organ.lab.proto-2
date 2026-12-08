@@ -32,7 +32,7 @@ export interface NodeViewProps {
     direction: PortDirection,
     index: number,
   ) => void;
-  onParamsChange: (id: string, patch: Params) => void;
+  onParamsChange: (id: string, patch: Params, group?: symbol) => void;
   onRemove: (id: string) => void;
   /** Part of the current multi-selection (draws a ring). */
   selected?: boolean;
@@ -184,7 +184,7 @@ function NodeViewImpl({
                 key={param.key}
                 spec={param}
                 value={typeof value === "number" ? value : param.def}
-                onChange={(next) => onParamsChange(node.id, { [param.key]: next })}
+                onChange={(next, group) => onParamsChange(node.id, { [param.key]: next }, group)}
               />
             );
           }
@@ -204,8 +204,8 @@ function NodeViewImpl({
             <Drawbars
               key={param.key}
               value={value as number[]}
-              onChange={(bars) =>
-                onParamsChange(node.id, { [param.key]: bars, ...(param.touch ?? {}) })
+              onChange={(bars, group) =>
+                onParamsChange(node.id, { [param.key]: bars, ...(param.touch ?? {}) }, group)
               }
             />
           );
@@ -217,7 +217,7 @@ function NodeViewImpl({
             height={SPECTRUM_H}
             connected={connectedIn[0] === "1"}
             speed={typeof node.params.speed === "number" ? node.params.speed : 30}
-            onSpeedChange={(speed) => onParamsChange(node.id, { speed })}
+            onSpeedChange={(speed, group) => onParamsChange(node.id, { speed }, group)}
           />
         )}
       </div>

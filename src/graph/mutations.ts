@@ -83,6 +83,17 @@ export function removeNodes(graph: Graph, ids: readonly string[]): Graph {
 export function patchParams(graph: Graph, id: string, patch: Params): Graph {
   const node = nodeById(graph, id);
   if (!node) return graph;
+  const changed = Object.entries(patch).some(([key, value]) => {
+    const previous = node.params[key];
+    if (Array.isArray(value) && Array.isArray(previous)) {
+      return (
+        value.length !== previous.length ||
+        value.some((item, index) => !Object.is(item, previous[index]))
+      );
+    }
+    return !Object.is(value, previous);
+  });
+  if (!changed) return graph;
   return {
     ...graph,
     nodes: graph.nodes.map((n) => (n.id === id ? { ...n, params: { ...n.params, ...patch } } : n)),

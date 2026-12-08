@@ -282,8 +282,12 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [graph.nodes],
   );
   const patchParams = useCallback(
-    (id: string, patch: Params) => dispatch({ type: "node/params", id, patch }),
-    [dispatch],
+    (id: string, patch: Params, group?: symbol) => {
+      const action = { type: "node/params" as const, id, patch };
+      if (group) history.dispatchGrouped(action, group);
+      else dispatch(action);
+    },
+    [dispatch, history.dispatchGrouped],
   );
   const removeNode = useCallback(
     (id: string) => {
