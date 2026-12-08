@@ -415,6 +415,17 @@ export function PatchCanvas({
   }, []);
   useEffect(() => () => clearLongPress(), [clearLongPress]);
   useEffect(() => {
+    const onBlur = () => {
+      clearLongPress();
+      wireCleanup.current?.();
+      dragCleanup.current?.();
+      setWire(null);
+      setMarquee(null);
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [clearLongPress]);
+  useEffect(() => {
     if (!pinchStartRef) return;
     const abort = () => {
       abortBackgroundDrag.current?.();

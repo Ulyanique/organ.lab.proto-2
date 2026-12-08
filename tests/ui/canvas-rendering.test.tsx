@@ -192,6 +192,30 @@ describe("cable gesture lifecycle", () => {
     }
   });
 
+  it("clears an unfinished cable when the window loses focus", () => {
+    const common = props();
+    const source = createNode("filter", 0, 0, {}, "source");
+    const { container } = render(
+      <PatchCanvas {...common} graph={{ nodes: [source], edges: [] }} />,
+    );
+    const output = container.querySelector('[data-node="source"][data-direction="out"]')!;
+    act(() => {
+      output.dispatchEvent(pointer("pointerdown", 1));
+    });
+    expect(container.querySelector('path[stroke="#ffffff"]')).not.toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(pointer("pointerup", 1));
+    });
+    expect(container.querySelector('path[stroke="#ffffff"]')).toBeNull();
+    expect(common.onConnect).not.toHaveBeenCalled();
+    act(() => {
+      output.dispatchEvent(pointer("pointerdown", 2));
+      window.dispatchEvent(pointer("pointercancel", 2));
+    });
+    expect(container.querySelector('path[stroke="#ffffff"]')).toBeNull();
+  });
+
   it("removes global listeners when unmounted during a cable drag", () => {
     const common = props();
     const source = createNode("filter", 0, 0, {}, "source");
@@ -258,6 +282,73 @@ describe("canvas drag lifecycle", () => {
     });
     expect(common.onViewChange).not.toHaveBeenCalled();
     expect(common.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("clears an unfinished marquee on blur without selecting nodes", () => {
+    const common = props();
+    const { container } = render(<PatchCanvas {...common} graph={{ nodes: [], edges: [] }} />);
+    const canvas = container.querySelector("[data-bg]")!;
+    act(() => {
+      canvas.dispatchEvent(pointer("pointerdown", 1, 0, 0, true));
+      window.dispatchEvent(pointer("pointermove", 1, 40, 40));
+    });
+    expect(container.querySelector("[data-marquee]")).not.toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(pointer("pointerup", 1, 40, 40));
+    });
+    expect(container.querySelector("[data-marquee]")).toBeNull();
+    expect(common.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("stops a pan on blur without clearing the selection", () => {
+    const common = props();
+    const { container } = render(<PatchCanvas {...common} graph={{ nodes: [], edges: [] }} />);
+    const canvas = container.querySelector("[data-bg]")!;
+    act(() => {
+      canvas.dispatchEvent(pointer("pointerdown", 1));
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(pointer("pointermove", 1, 40, 0));
+      window.dispatchEvent(pointer("pointerup", 1));
+    });
+    expect(common.onViewChange).not.toHaveBeenCalled();
+    expect(common.onSelect).not.toHaveBeenCalled();
+  });
+
+  it("does not open a delayed long-press menu after blur", () => {
+    vi.useFakeTimers();
+    try {
+      const common = props();
+      const { container, unmount } = render(
+        <PatchCanvas {...common} onCommand={vi.fn()} graph={{ nodes: [], edges: [] }} />,
+      );
+      const canvas = container.querySelector("[data-bg]")!;
+      const down = pointer("pointerdown", 1);
+      Object.defineProperty(down, "pointerType", { value: "touch" });
+      act(() => {
+        canvas.dispatchEvent(down);
+        window.dispatchEvent(new Event("blur"));
+        vi.advanceTimersByTime(500);
+      });
+      expect(container.querySelector('[role="menu"]')).toBeNull();
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not move a node after focus is lost", () => {
+    const common = props();
+    const node = createNode("output", 0, 0, {}, "first");
+    const { container } = render(<PatchCanvas {...common} graph={{ nodes: [node], edges: [] }} />);
+    const header = container.querySelector('[data-node-id="first"] > div')!;
+    act(() => {
+      header.dispatchEvent(pointer("pointerdown", 1));
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(pointer("pointermove", 1, 40, 0));
+      window.dispatchEvent(pointer("pointerup", 1));
+    });
+    expect(common.onMove).not.toHaveBeenCalled();
   });
 
   it("stops moving nodes after cancellation and removes listeners on unmount", () => {
