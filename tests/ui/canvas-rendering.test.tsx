@@ -83,10 +83,13 @@ describe("memoized canvas gestures", () => {
       window.dispatchEvent(move);
       window.dispatchEvent(new Event("pointerup"));
     });
-    expect(common.onMoveMany).toHaveBeenCalledWith([
-      { id: "first", x: 120, y: 0 },
-      { id: "second", x: 420, y: 0 },
-    ]);
+    expect(common.onMoveMany).toHaveBeenCalledWith(
+      [
+        { id: "first", x: 120, y: 0 },
+        { id: "second", x: 420, y: 0 },
+      ],
+      expect.any(Symbol),
+    );
     expect(common.onMove).not.toHaveBeenCalled();
   });
 

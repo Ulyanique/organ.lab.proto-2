@@ -175,13 +175,14 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   );
 
   const moveNode = useCallback(
-    (id: string, x: number, y: number) => dispatch({ type: "node/move", id, x, y }),
-    [dispatch],
+    (id: string, x: number, y: number, group: symbol) =>
+      history.dispatchGrouped({ type: "node/move", id, x, y }, group),
+    [history.dispatchGrouped],
   );
   const moveNodes = useCallback(
-    (moves: readonly { id: string; x: number; y: number }[]) =>
-      dispatch({ type: "node/moveMany", moves }),
-    [dispatch],
+    (moves: readonly { id: string; x: number; y: number }[], group: symbol) =>
+      history.dispatchGrouped({ type: "node/moveMany", moves }, group),
+    [history.dispatchGrouped],
   );
 
   /** Nudge the whole selection by a world-space delta (arrow keys). */

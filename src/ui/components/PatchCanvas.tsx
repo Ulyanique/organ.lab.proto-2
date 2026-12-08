@@ -26,7 +26,7 @@ export interface PatchCanvasProps {
   view: View;
   containerRef: RefObject<HTMLDivElement | null>;
   onViewChange: (view: View) => void;
-  onMove: (id: string, x: number, y: number) => void;
+  onMove: (id: string, x: number, y: number, group: symbol) => void;
   onParams: (id: string, patch: Params) => void;
   onRemove: (id: string) => void;
   onConnect: (from: PortRef, to: PortRef) => void;
@@ -37,7 +37,7 @@ export interface PatchCanvasProps {
   selection: Selection;
   onSelect: (selection: Selection) => void;
   /** Move several nodes in one undoable step. */
-  onMoveMany: (moves: readonly { id: string; x: number; y: number }[]) => void;
+  onMoveMany: (moves: readonly { id: string; x: number; y: number }[], group: symbol) => void;
   /** Container size in screen pixels (needed by the minimap). */
   size: { width: number; height: number };
   /** Recentre the camera on a world-space point. */
@@ -265,6 +265,7 @@ export function PatchCanvas({
       );
       const originX = event.clientX;
       const originY = event.clientY;
+      const group = Symbol("node drag");
       let moved = false;
       const move = (moveEvent: PointerEvent) => {
         const dx = (moveEvent.clientX - originX) / zoom;
@@ -282,8 +283,8 @@ export function PatchCanvas({
           x: start.x + snapDx,
           y: start.y + snapDy,
         }));
-        if (moves.length === 1 && moves[0]) onMove(moves[0].id, moves[0].x, moves[0].y);
-        else onMoveMany(moves);
+        if (moves.length === 1 && moves[0]) onMove(moves[0].id, moves[0].x, moves[0].y, group);
+        else onMoveMany(moves, group);
       };
       trackDrag(event.pointerId, move, () => {});
     },

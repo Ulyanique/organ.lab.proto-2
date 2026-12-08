@@ -9,10 +9,13 @@ interface HistoryState {
   past: Graph[];
   present: Graph;
   future: Graph[];
+  group: symbol | null;
 }
 
 type HistoryAction =
-  { type: "do"; action: PatchAction; record: boolean } | { type: "undo" } | { type: "redo" };
+  | { type: "do"; action: PatchAction; record: boolean; group?: symbol }
+  | { type: "undo" }
+  | { type: "redo" };
 
 function historyReducer(state: HistoryState, action: HistoryAction): HistoryState {
   switch (action.type) {
@@ -20,9 +23,13 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
       const next = patchReducer(state.present, action.action);
       if (next === state.present) return state;
       return {
-        past: action.record ? [...state.past, state.present].slice(-LIMIT) : state.past,
+        past:
+          action.record && (!action.group || action.group !== state.group)
+            ? [...state.past, state.present].slice(-LIMIT)
+            : state.past,
         present: next,
         future: [],
+        group: action.record ? (action.group ?? null) : null,
       };
     }
     case "undo": {
@@ -32,12 +39,18 @@ function historyReducer(state: HistoryState, action: HistoryAction): HistoryStat
         past: state.past.slice(0, -1),
         present: previous,
         future: [state.present, ...state.future].slice(0, LIMIT),
+        group: null,
       };
     }
     case "redo": {
       if (state.future.length === 0) return state;
       const [next, ...rest] = state.future;
-      return { past: [...state.past, state.present].slice(-LIMIT), present: next, future: rest };
+      return {
+        past: [...state.past, state.present].slice(-LIMIT),
+        present: next,
+        future: rest,
+        group: null,
+      };
     }
   }
 }
@@ -48,6 +61,8 @@ export interface PatchHistory {
   canRedo: boolean;
   /** Apply an action and record it for undo. */
   dispatch: (action: PatchAction) => void;
+  /** Consecutive actions with the same gesture token share one undo step. */
+  dispatchGrouped: (action: PatchAction, group: symbol) => void;
   /** Apply an action without creating an undo step (e.g. live dragging). */
   applyTransient: (action: PatchAction) => void;
   undo: () => void;
@@ -68,10 +83,16 @@ export function usePatchHistory(initial: Graph): PatchHistory {
     past: [],
     present: initial,
     future: [],
+    group: null,
   });
 
   const dispatch = useCallback(
     (action: PatchAction) => rawDispatch({ type: "do", action, record: true }),
+    [],
+  );
+  const dispatchGrouped = useCallback(
+    (action: PatchAction, group: symbol) =>
+      rawDispatch({ type: "do", action, record: true, group }),
     [],
   );
   const applyTransient = useCallback(
@@ -93,6 +114,7 @@ export function usePatchHistory(initial: Graph): PatchHistory {
       canUndo: state.past.length > 0,
       canRedo: state.future.length > 0,
       dispatch,
+      dispatchGrouped,
       applyTransient,
       undo,
       redo,
@@ -101,5 +123,5 @@ export function usePatchHistory(initial: Graph): PatchHistory {
       undoLabel: snapshot.entries.find((entry) => entry.direction === "past")?.label ?? null,
       redoLabel: snapshot.entries.find((entry) => entry.direction === "future")?.label ?? null,
     };
-  }, [state, dispatch, applyTransient, undo, redo, reset]);
+  }, [state, dispatch, dispatchGrouped, applyTransient, undo, redo, reset]);
 }

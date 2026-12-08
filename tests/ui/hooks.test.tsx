@@ -26,6 +26,25 @@ describe("usePatchHistory", () => {
     expect(result.current.graph.nodes.some((n) => n.id === "out")).toBe(false);
   });
 
+  it("coalesces only consecutive actions with the same gesture token", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    const first = Symbol("first drag");
+    act(() => {
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 10, y: 10 }, first);
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 20, y: 20 }, first);
+      result.current.dispatch({ type: "node/params", id: "clock", patch: { bpm: 90 } });
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 30, y: 30 }, first);
+    });
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.find((node) => node.id === "clock")?.x).toBe(20);
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.find((node) => node.id === "clock")?.params.bpm).not.toBe(90);
+    act(() => result.current.undo());
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
   it("does not record transient actions", () => {
     const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
     act(() => result.current.applyTransient({ type: "node/move", id: "clock", x: 1, y: 1 }));
