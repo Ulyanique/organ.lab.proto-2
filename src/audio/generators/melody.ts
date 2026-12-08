@@ -21,6 +21,8 @@ interface QueuedNote {
   anchor: boolean;
   harmonic: boolean;
   rest: boolean;
+  expression: number;
+  expressionAmount: number;
 }
 
 const DURATION_CHOICES = [0.5, 1, 1.5, 2, 3, 4] as const;
@@ -74,12 +76,10 @@ export class MelodyUnit extends Generator {
           ? this.snapToChord(note.degree, upstream.chordAt(beat), upstream.scale)
           : note.degree;
         const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
-        this.emit(
-          midi,
-          win.t0 + (beat - win.b0) * spb,
-          note.duration * spb * 0.97,
-          this.rng.range(0.55, 0.95),
-        );
+        const naturalVelocity = this.rng.range(0.55, 0.95);
+        const velocity =
+          naturalVelocity * (1 - note.expressionAmount) + note.expression * note.expressionAmount;
+        this.emit(midi, win.t0 + (beat - win.b0) * spb, note.duration * spb * 0.97, velocity);
       }
       this.nextBeat += note.duration;
       if (this.queue.length === 0) this.nextBeat += this.restLength(beat);
@@ -151,6 +151,7 @@ export class MelodyUnit extends Generator {
     let previousRest = false;
     const gapChance = clamp(this.num("phraseGaps"), 0, 1);
     const chordChance = clamp(this.num("chordTones"), 0, 1);
+    const expressionAmount = clamp(this.num("expression"), 0, 1);
     this.queue = steps.map((step, index) => {
       if (index > 0) {
         current += step.delta;
@@ -163,7 +164,17 @@ export class MelodyUnit extends Generator {
       previousRest = rest;
       // Choose during composition, resolve against the chord at the actual note beat.
       const harmonic = anchor || (!rest && chordChance > 0 && this.rng.next() < chordChance);
-      return { degree: current, duration: step.duration, anchor, harmonic, rest };
+      // A gentle phrase-shaped rise and fall, including the positions of rests.
+      const expression = 0.65 + 0.3 * Math.sin((Math.PI * index) / (steps.length - 1));
+      return {
+        degree: current,
+        duration: step.duration,
+        anchor,
+        harmonic,
+        rest,
+        expression,
+        expressionAmount,
+      };
     });
   }
 

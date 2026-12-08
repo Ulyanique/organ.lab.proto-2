@@ -549,6 +549,54 @@ describe("MelodyUnit", () => {
     expect(state.queue).toEqual(queue);
   });
 
+  it("shapes phrase velocity without changing notes, timing, or seeded choices", () => {
+    const render = (expression: number, chunk: number) => {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        {
+          ...defaultParams("melody"),
+          expression,
+          phraseGaps: 0,
+          density: 0.8,
+        },
+        { rng: createRng(37) },
+      );
+      const sink = fakeSink();
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.sinks.push(sink);
+      for (let beat = 0; beat < 128; beat += chunk)
+        melody.run(windowOf(beat, beat + chunk, beat * 0.5));
+      return sink.notes;
+    };
+    const plain = render(0, 4);
+    const shaped = render(1, 4);
+    expect(shaped).toEqual(render(1, 8));
+    expect(shaped.map((note) => note.slice(0, 3))).toEqual(plain.map((note) => note.slice(0, 3)));
+    expect(shaped.map((note) => note[3])).not.toEqual(plain.map((note) => note[3]));
+    expect(plain.every((note) => note[3] >= 0.55 && note[3] < 0.95)).toBe(true);
+    expect(shaped.every((note) => note[3] >= 0.65 && note[3] <= 0.95)).toBe(true);
+    expect(shaped[0][3]).toBeCloseTo(0.65);
+    expect(shaped[1][3]).toBeGreaterThan(shaped[0][3]);
+  });
+
+  it("applies accent changes to the next phrase, not the queued notes", () => {
+    const params = { ...defaultParams("melody"), expression: 0, phraseGaps: 0 };
+    const melody = new MelodyUnit(fakeHost(), "m", params, { rng: createRng(12) });
+    melody.contextSource = { getContext: () => keyCtx() };
+    melody.run(windowOf(0, 0.01));
+    const state = melody as unknown as { queue: { expressionAmount: number }[] };
+    const queued = state.queue.slice();
+    melody.setParams({ ...params, expression: 1 });
+    expect(state.queue).toEqual(queued);
+    expect(state.queue.every((note) => note.expressionAmount === 0)).toBe(true);
+    for (let beat = 0.01; beat < 100; beat += 1) {
+      melody.run(windowOf(beat, beat + 1, beat * 0.5));
+      if (state.queue.some((note) => note.expressionAmount === 1)) return;
+    }
+    throw new Error("new phrase did not use the accent setting");
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();
