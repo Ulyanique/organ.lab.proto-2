@@ -98,6 +98,29 @@ describe("OrganLabApp", () => {
     await waitFor(() => expect(screen.getByText("■ Стоп")).toBeInTheDocument());
   });
 
+  it("keeps the selected patch intact when keys are pressed in the audio report", async () => {
+    render(<OrganLabApp />);
+    const node = document.querySelector<HTMLElement>("[data-node-id]")!;
+    const id = node.dataset.nodeId!;
+    fireEvent.pointerDown(node.firstElementChild!, { button: 0 });
+    fireEvent.pointerUp(window);
+    expect(node).toHaveAttribute("data-selected", "1");
+    const left = node.style.left;
+    await userEvent.click(screen.getByText("Звук", { selector: "summary" }));
+    await userEvent.click(screen.getByRole("button", { name: "Отчёт о звуке" }));
+    const dialog = screen.getByRole("dialog", { name: "Отчёт о звуке" });
+    const close = within(dialog).getByRole("button", { name: "Закрыть" });
+    close.focus();
+    fireEvent.keyDown(close, { key: "Delete" });
+    fireEvent.keyDown(close, { key: "ArrowRight" });
+    fireEvent.keyDown(close, { key: "z", ctrlKey: true });
+    expect(document.querySelector(`[data-node-id="${id}"]`)).toBe(node);
+    expect(node.style.left).toBe(left);
+    await userEvent.click(close);
+    fireEvent.keyDown(window, { key: "Delete" });
+    expect(document.querySelector(`[data-node-id="${id}"]`)).toBeNull();
+  });
+
   it("persists the patch to localStorage", async () => {
     render(<OrganLabApp />);
     await waitFor(() => expect(localStorage.getItem(CURRENT_STORAGE_KEY)).toBeTruthy(), {

@@ -364,6 +364,65 @@ describe("useHotkeys", () => {
     expect(toggle).not.toHaveBeenCalled();
   });
 
+  it("does not send shortcuts to the canvas while a modal dialog is open", () => {
+    const handlers = {
+      onDelete: vi.fn(),
+      onNudge: vi.fn(),
+      onToggle: vi.fn(),
+      onUndo: vi.fn(),
+      onPaste: vi.fn(),
+    };
+    renderHook(() => useHotkeys(handlers));
+    const dialog = document.createElement("section");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const button = document.createElement("button");
+    dialog.append(button);
+    document.body.append(dialog);
+    try {
+      for (const init of [
+        { key: "Delete" },
+        { key: "ArrowRight" },
+        { code: "Space" },
+        { key: "z", ctrlKey: true },
+        { key: "v", ctrlKey: true },
+      ]) {
+        const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+        button.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      fire({ key: "Delete" });
+      expect(handlers.onDelete).not.toHaveBeenCalled();
+      expect(handlers.onNudge).not.toHaveBeenCalled();
+      expect(handlers.onToggle).not.toHaveBeenCalled();
+      expect(handlers.onUndo).not.toHaveBeenCalled();
+      expect(handlers.onPaste).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+    fire({ key: "Delete" });
+    expect(handlers.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores shortcuts inside nonmodal panels and context menus, but not outside them", () => {
+    const remove = vi.fn();
+    renderHook(() => useHotkeys({ onDelete: remove }));
+    for (const kind of ["dialog", "menu"]) {
+      const panel = document.createElement("div");
+      if (kind === "dialog") panel.setAttribute("role", "dialog");
+      else panel.setAttribute("data-context-menu", "");
+      const child = document.createElement("button");
+      panel.append(child);
+      document.body.append(panel);
+      const previousCalls = remove.mock.calls.length;
+      fireEvent.keyDown(child, { key: "Delete" });
+      expect(remove).toHaveBeenCalledTimes(previousCalls);
+      fire({ key: "Delete" });
+      panel.remove();
+    }
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
   it("does not consume Space when no transport handler is registered", () => {
     renderHook(() => useHotkeys({}));
     const event = new KeyboardEvent("keydown", { code: "Space", cancelable: true });

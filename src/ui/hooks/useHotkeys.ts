@@ -52,6 +52,14 @@ export function useHotkeys(handlers: HotkeyMap): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isTypingTarget(event.target)) return;
+      // Modal dialogs own the keyboard even if focus briefly escapes; nonmodal
+      // panels and context menus own keys only while the event originates there.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[role="dialog"], [data-context-menu]')
+      )
+        return;
       const mod = event.metaKey || event.ctrlKey;
 
       if (event.code === "Space" && !event.repeat && !mod && !event.altKey) {
