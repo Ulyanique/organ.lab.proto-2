@@ -360,6 +360,73 @@ describe("MelodyUnit", () => {
     expect(state.steps).toHaveLength(0);
   });
 
+  it("adds internal rests without silencing anchors or consecutive steps", () => {
+    for (const phraseGaps of [0, 1]) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const melody = new MelodyUnit(
+          fakeHost(),
+          "m",
+          { ...defaultParams("melody"), phraseGaps, rhythm: 1 },
+          { rng: createRng(seed) },
+        );
+        const sink = fakeSink();
+        melody.contextSource = { getContext: () => keyCtx() };
+        melody.sinks.push(sink);
+        melody.run(windowOf(0, 0.01));
+        const state = melody as unknown as {
+          queue: { rest: boolean; anchor: boolean; duration: number }[];
+          steps: { duration: number }[];
+        };
+        const queue = state.queue.slice();
+        expect(sink.notes).toHaveLength(1);
+        expect(queue.at(-1)?.anchor).toBe(true);
+        expect(queue.at(-1)?.rest).toBe(false);
+        expect(queue.every((note, i) => !note.rest || i === 0 || !queue[i - 1].rest)).toBe(true);
+        expect(queue.some((note) => note.rest)).toBe(phraseGaps === 1);
+        const phraseEnd = state.steps.reduce((sum, step) => sum + step.duration, 0);
+        melody.run(windowOf(0.01, phraseEnd, 0.005));
+        expect(sink.notes).toHaveLength(1 + queue.filter((note) => !note.rest).length);
+        expect(sink.notes.at(-1)![1]).toBeLessThan(phraseEnd * 0.5);
+      }
+    }
+  });
+
+  it("applies changes to internal rests on the next phrase and stays seeded across windows", () => {
+    const renderGaps = (chunk: number) => {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        { ...defaultParams("melody"), phraseGaps: 0.7 },
+        { rng: createRng(22) },
+      );
+      const sink = fakeSink();
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.sinks.push(sink);
+      for (let beat = 0; beat < 128; beat += chunk)
+        melody.run(windowOf(beat, beat + chunk, beat * 0.5));
+      return sink.notes;
+    };
+    expect(renderGaps(4)).toEqual(renderGaps(8));
+    const melody = new MelodyUnit(
+      fakeHost(),
+      "m",
+      { ...defaultParams("melody"), phraseGaps: 0 },
+      { rng: createRng(9) },
+    );
+    melody.contextSource = { getContext: () => keyCtx() };
+    melody.run(windowOf(0, 0.01));
+    const state = melody as unknown as { queue: { rest: boolean }[] };
+    const queued = state.queue.slice();
+    melody.setParams({ ...defaultParams("melody"), phraseGaps: 1 });
+    expect(state.queue).toEqual(queued);
+    expect(state.queue.some((note) => note.rest)).toBe(false);
+    for (let beat = 0.01; beat < 100; beat += 1) {
+      melody.run(windowOf(beat, beat + 1, beat * 0.5));
+      if (state.queue.some((note) => note.rest)) return;
+    }
+    throw new Error("new phrases did not include internal rests");
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();

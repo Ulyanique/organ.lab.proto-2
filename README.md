@@ -240,9 +240,11 @@ last notes still follow the current chord; the other notes stay in the selected
 scale. **Память** reuses and varies motifs, including mirrored and reversed
 contours. **Ритм** selects **Свободный** (varied durations), **Ровный** (even
 pulses), or **Пунктир** (long-short pairs); each phrase ends with a longer note.
-The **Плотность** control still changes the approximate duration. Changing either
-setting takes effect after the current phrase. Older patches use **Разный** and
-**Свободный** by default. A fixed injected RNG seed reproduces the
+The **Плотность** control still changes the approximate duration. **Пауза** controls
+the space between phrases; **Паузы внутри** controls the probability of silent steps
+inside a phrase (default 20%; set to 0 to disable). First and last notes are never
+replaced by rests, nor are two consecutive steps. Changes take effect after the
+current phrase. Older patches use **Разный**, **Свободный**, and 20% by default. A fixed injected RNG seed reproduces the
 same notes for the same scheduling and context; the app normally uses its
 process-wide random generator rather than exposing a seed control.
 

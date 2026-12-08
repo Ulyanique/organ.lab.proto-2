@@ -14,6 +14,7 @@ interface QueuedNote {
   degree: number;
   duration: number;
   anchor: boolean;
+  rest: boolean;
 }
 
 const DURATION_CHOICES = [0.5, 1, 1.5, 2, 3, 4] as const;
@@ -62,16 +63,18 @@ export class MelodyUnit extends Generator {
       const note = this.queue.shift();
       if (!note) break;
       const beat = this.nextBeat;
-      const degree = note.anchor
-        ? this.snapToChord(note.degree, upstream.chordAt(beat), upstream.scale)
-        : note.degree;
-      const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
-      this.emit(
-        midi,
-        win.t0 + (beat - win.b0) * spb,
-        note.duration * spb * 0.97,
-        this.rng.range(0.55, 0.95),
-      );
+      if (!note.rest) {
+        const degree = note.anchor
+          ? this.snapToChord(note.degree, upstream.chordAt(beat), upstream.scale)
+          : note.degree;
+        const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
+        this.emit(
+          midi,
+          win.t0 + (beat - win.b0) * spb,
+          note.duration * spb * 0.97,
+          this.rng.range(0.55, 0.95),
+        );
+      }
       this.nextBeat += note.duration;
       if (this.queue.length === 0) this.nextBeat += this.restLength(beat);
     }
@@ -134,17 +137,19 @@ export class MelodyUnit extends Generator {
     this.lastStart = start;
 
     let current = start;
+    let previousRest = false;
+    const gapChance = clamp(this.num("phraseGaps"), 0, 1);
     this.queue = steps.map((step, index) => {
       if (index > 0) {
         current += step.delta;
         if (current > high) current = high - 1;
         if (current < low) current = low + 1;
       }
-      return {
-        degree: current,
-        duration: step.duration,
-        anchor: index === 0 || index === steps.length - 1,
-      };
+      const anchor = index === 0 || index === steps.length - 1;
+      // Never silence an anchor or two consecutive steps; preserve phrase length.
+      const rest = !anchor && !previousRest && gapChance > 0 && this.rng.next() < gapChance;
+      previousRest = rest;
+      return { degree: current, duration: step.duration, anchor, rest };
     });
   }
 
