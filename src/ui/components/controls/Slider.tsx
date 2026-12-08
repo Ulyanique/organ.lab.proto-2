@@ -93,12 +93,30 @@ export function Slider({ spec, value, onChange }: SliderProps) {
         }}
         onDoubleClick={() => onChange(spec.def)}
         onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          const delta = spec.step ?? (spec.max - spec.min) / 100;
+          let next: number;
+          switch (event.key) {
+            case "Home":
+              next = spec.min;
+              break;
+            case "End":
+              next = spec.max;
+              break;
+            case "ArrowRight":
+            case "ArrowUp":
+              next = clamp(value + delta, spec.min, spec.max);
+              break;
+            case "ArrowLeft":
+            case "ArrowDown":
+              next = clamp(value - delta, spec.min, spec.max);
+              break;
+            default:
+              return;
+          }
           event.preventDefault();
           event.stopPropagation();
-          const direction = event.key === "ArrowRight" ? 1 : -1;
-          const delta = spec.step ?? (spec.max - spec.min) / 100;
-          onChange(clamp(value + direction * delta, spec.min, spec.max));
+          if (next !== value) onChange(next);
         }}
       >
         {/* Rail, centred in the 14 px target so the pointer does not have to be exact. */}

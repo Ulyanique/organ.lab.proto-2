@@ -42,6 +42,7 @@ export function Drawbars({ value, onChange }: DrawbarsProps) {
             aria-valuemin={0}
             aria-valuemax={MAX_LEVEL}
             aria-valuenow={level}
+            aria-orientation="vertical"
             className="relative h-[62px] w-[19px] cursor-ns-resize touch-none border border-[#2b2b32] hover:border-[#55555e] focus-visible:border-white"
             onPointerDown={(event) => {
               event.stopPropagation();
@@ -63,11 +64,31 @@ export function Drawbars({ value, onChange }: DrawbarsProps) {
               end(event.pointerId);
             }}
             onKeyDown={(event) => {
-              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
+              let nextLevel: number;
+              switch (event.key) {
+                case "Home":
+                  nextLevel = 0;
+                  break;
+                case "End":
+                  nextLevel = MAX_LEVEL;
+                  break;
+                case "ArrowUp":
+                case "ArrowRight":
+                  nextLevel = clamp(level + 1, 0, MAX_LEVEL);
+                  break;
+                case "ArrowDown":
+                case "ArrowLeft":
+                  nextLevel = clamp(level - 1, 0, MAX_LEVEL);
+                  break;
+                default:
+                  return;
+              }
               event.preventDefault();
-              const delta = event.key === "ArrowUp" ? 1 : -1;
+              event.stopPropagation();
+              if (nextLevel === level) return;
               const next = [...value];
-              next[index] = clamp(level + delta, 0, MAX_LEVEL);
+              next[index] = nextLevel;
               onChange(next);
             }}
           >

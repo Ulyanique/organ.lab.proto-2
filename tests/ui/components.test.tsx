@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Slider } from "../../src/ui/components/controls/Slider";
 import { Choice } from "../../src/ui/components/controls/Choice";
@@ -11,6 +11,7 @@ import { Spectrum } from "../../src/ui/components/Spectrum";
 import type { ChoiceSpec, SliderSpec } from "../../src/graph/specTypes";
 import { SPECS } from "../../src/graph/spec";
 import { capturePointer, hasPointerCapture } from "../../src/ui/lib/pointer";
+import { useHotkeys } from "../../src/ui/hooks/useHotkeys";
 
 const sliderSpec: SliderSpec = {
   kind: "slider",
@@ -56,6 +57,41 @@ describe("Slider", () => {
     expect(onChange).toHaveBeenCalledWith(0.5);
   });
 
+  it("supports Home, End and all arrow keys without triggering canvas nudges", () => {
+    const onChange = vi.fn();
+    const onNudge = vi.fn();
+    function Harness() {
+      useHotkeys({ onNudge });
+      return <Slider spec={{ ...sliderSpec, step: 0.1 }} value={0.5} onChange={onChange} />;
+    }
+    render(<Harness />);
+    const slider = screen.getByRole("slider");
+    for (const [key, expected] of [
+      ["Home", 0],
+      ["End", 1],
+      ["ArrowUp", 0.6],
+      ["ArrowRight", 0.6],
+      ["ArrowDown", 0.4],
+      ["ArrowLeft", 0.4],
+    ] as const) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      fireEvent(slider, event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(onChange).toHaveBeenLastCalledWith(expected);
+    }
+    expect(onNudge).not.toHaveBeenCalled();
+  });
+
+  it("does not emit redundant boundary changes or intercept modified shortcuts", () => {
+    const onChange = vi.fn();
+    render(<Slider spec={sliderSpec} value={0} onChange={onChange} />);
+    const slider = screen.getByRole("slider");
+    fireEvent.keyDown(slider, { key: "Home" });
+    fireEvent.keyDown(slider, { key: "ArrowDown" });
+    fireEvent.keyDown(slider, { key: "End", ctrlKey: true });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("steps with the arrow keys", async () => {
     const onChange = vi.fn();
     render(<Slider spec={{ ...sliderSpec, step: 0.1 }} value={0.5} onChange={onChange} />);
@@ -87,6 +123,32 @@ describe("Drawbars", () => {
     render(<Drawbars value={[0, 1, 2, 3, 4, 5, 6, 7, 8]} onChange={() => {}} />);
     expect(screen.getAllByRole("slider")).toHaveLength(9);
     expect(screen.getByLabelText("Футаж 16")).toHaveAttribute("aria-valuenow", "0");
+  });
+
+  it("sets endpoints and handles arrows without moving selected nodes", () => {
+    const onChange = vi.fn();
+    const onNudge = vi.fn();
+    function Harness() {
+      useHotkeys({ onNudge });
+      return <Drawbars value={[4, 0, 0, 0, 0, 0, 0, 0, 0]} onChange={onChange} />;
+    }
+    render(<Harness />);
+    const bar = screen.getByLabelText("Футаж 16");
+    expect(bar).toHaveAttribute("aria-orientation", "vertical");
+    for (const [key, expected] of [
+      ["Home", 0],
+      ["End", 8],
+      ["ArrowUp", 5],
+      ["ArrowRight", 5],
+      ["ArrowDown", 3],
+      ["ArrowLeft", 3],
+    ] as const) {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      fireEvent(bar, event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(onChange).toHaveBeenLastCalledWith([expected, 0, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    expect(onNudge).not.toHaveBeenCalled();
   });
 
   it("steps a bar with the keyboard", async () => {

@@ -71,6 +71,8 @@ manual listening remains necessary.
   preview moving the cable. The existing connection stays active until release: drop on
   empty canvas to disconnect, on a compatible input to move, or cancel to keep it. An
   incompatible target leaves it unchanged; undo restores a completed move in one step.
+- Focus a slider or drawbar and use **arrow keys** to adjust it; **Home / End** set its
+  minimum / maximum. Each keypress is an undoable change.
 - **Wheel** — zoom around the pointer. **Drag the background** — pan. On touch screens,
   pinch with two fingers on empty canvas to zoom; after lifting a finger, start a new
   drag to pan again.
