@@ -241,7 +241,12 @@ probability of also drawing each sounding interior note to a nearby chord tone
 (default 35%; 0 leaves only the phrase endpoints). Notes remain in the selected
 scale; if the chord has no tone in that scale, the original degree is retained.
 The chord is checked when each note is scheduled, so it can change mid-phrase.
-**Память** controls how often a motif is reused and varied, including mirrored
+Chord snapping stays within the phrase's configured degree range. After a rest of
+at most eight beats, the next phrase starts within four scale degrees of the last
+sounding ending when a matching chord tone is available there; otherwise it uses
+the nearest available chord tone in range. Longer breaks allow a freer restart.
+If no chord tone exists in range, the original degree is retained. Resetting the
+generator clears the previous ending. **Память** controls how often a motif is reused and varied, including mirrored
 and reversed contours. Up to four recent phrases are held in temporary memory;
 newer ones are favoured but an older one can return. At 0, new motifs are made
 instead. Changing contour or rhythm clears this motif bank while the current phrase finishes;

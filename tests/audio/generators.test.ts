@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createRng, type Rng } from "../../src/core/random";
 import type { MusicCtx, Win } from "../../src/core/music";
-import { buildKeyCtx } from "../../src/core/music";
+import { buildKeyCtx, degToSemi, toMidi } from "../../src/core/music";
 import type { NoteReceiver } from "../../src/audio/types";
 import type { UnitHost } from "../../src/audio/unit";
 import { HarmonyUnit } from "../../src/audio/generators/harmony";
@@ -662,6 +662,158 @@ describe("MelodyUnit", () => {
       }
     }
     throw new Error("next phrase was not composed");
+  });
+
+  it("bridges nearby phrase endings when an in-range chord tone is available", () => {
+    const scale = [0, 2, 4, 5, 7, 9, 11];
+    const first = (end: number, chordSemis: number[], low = 24, high = 38, reset = false) => {
+      const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"), {
+        rng: createRng(1),
+      });
+      const sink = fakeSink();
+      melody.sinks.push(sink);
+      melody.contextSource = {
+        getContext: () => ({
+          root: 0,
+          scale,
+          modeName: "test",
+          chordAt: () => ({ degree: 0, name: "test", start: 0, end: 100, semis: chordSemis }),
+        }),
+      };
+      const state = melody as unknown as {
+        previousEnding: { degree: number; end: number } | null;
+        queue: {
+          degree: number;
+          duration: number;
+          gate: number;
+          anchor: boolean;
+          first: boolean;
+          last: boolean;
+          low: number;
+          high: number;
+          harmonic: boolean;
+          rest: boolean;
+          expression: number;
+          expressionAmount: number;
+        }[];
+      };
+      state.previousEnding = { degree: 28, end };
+      if (reset) melody.reset();
+      state.queue = [
+        {
+          degree: Math.min(high, 36),
+          duration: 1,
+          gate: 0.97,
+          anchor: true,
+          first: true,
+          last: false,
+          low,
+          high,
+          harmonic: true,
+          rest: false,
+          expression: 0.65,
+          expressionAmount: 0,
+        },
+      ];
+      melody.run(windowOf(10, 10.1, 5));
+      return sink.notes[0][0];
+    };
+    expect(first(8, [0])).toBe(toMidi(0, degToSemi(scale, 28), 0));
+    expect(first(1, [0])).toBe(toMidi(0, degToSemi(scale, 35), 0));
+    expect(first(8, [0], 24, 38, true)).toBe(toMidi(0, degToSemi(scale, 35), 0));
+    // If the nearby intersection has no chord tone, retain harmony within the range.
+    expect(first(8, [9], 32, 33)).toBe(toMidi(0, degToSemi(scale, 33), 0));
+    // If the chord has no scale tone at all, retain the original in-range degree.
+    expect(first(8, [1], 24, 38)).toBe(toMidi(0, degToSemi(scale, 36), 0));
+  });
+
+  it("uses the actual snapped ending of the previous phrase for the next bridge", () => {
+    const scale = [0, 2, 4, 5, 7, 9, 11];
+    const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"), { rng: createRng(4) });
+    melody.contextSource = {
+      getContext: () => ({
+        root: 0,
+        scale,
+        modeName: "test",
+        chordAt: () => ({ degree: 0, name: "test", start: 0, end: 100, semis: [0] }),
+      }),
+    };
+    const sink = fakeSink();
+    melody.sinks.push(sink);
+    type Q = {
+      degree: number;
+      duration: number;
+      gate: number;
+      anchor: boolean;
+      first: boolean;
+      last: boolean;
+      low: number;
+      high: number;
+      harmonic: boolean;
+      rest: boolean;
+      expression: number;
+      expressionAmount: number;
+    };
+    const state = melody as unknown as {
+      queue: Q[];
+      previousEnding: { degree: number; end: number } | null;
+      nextBeat: number;
+    };
+    const note: Q = {
+      degree: 29,
+      duration: 1,
+      gate: 0.97,
+      anchor: true,
+      first: false,
+      last: true,
+      low: 24,
+      high: 38,
+      harmonic: true,
+      rest: false,
+      expression: 0.65,
+      expressionAmount: 0,
+    };
+    state.queue = [note];
+    melody.run(windowOf(0, 0.1));
+    expect(state.previousEnding).toEqual({ degree: 28, end: 1 });
+    state.nextBeat = 2;
+    state.queue = [{ ...note, degree: 36, first: true, last: false }];
+    melody.run(windowOf(2, 2.1, 1));
+    expect(sink.notes[1][0]).toBe(sink.notes[0][0]);
+  });
+
+  it("keeps snapped notes inside the configured range over changing chords", () => {
+    const scale = [0, 2, 4, 5, 7, 9, 11];
+    const allowed = new Set(
+      Array.from({ length: 5 }, (_, i) => toMidi(0, degToSemi(scale, 26 + i), 0)),
+    );
+    for (let seed = 1; seed <= 12; seed++) {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        { ...defaultParams("melody"), range: 4, octave: 4, evolve: 0, chordTones: 1 },
+        { rng: createRng(seed) },
+      );
+      const sink = fakeSink();
+      melody.contextSource = {
+        getContext: () => ({
+          root: 0,
+          scale,
+          modeName: "test",
+          chordAt: (beat) => ({
+            degree: 0,
+            name: "test",
+            start: 0,
+            end: 1000,
+            semis: Math.floor(beat / 4) % 2 ? [5, 9, 0] : [0, 4, 7],
+          }),
+        }),
+      };
+      melody.sinks.push(sink);
+      for (let beat = 0; beat < 256; beat += 4) melody.run(windowOf(beat, beat + 4, beat * 0.5));
+      expect(sink.notes.length).toBeGreaterThan(10);
+      expect(sink.notes.every(([midi]) => allowed.has(midi))).toBe(true);
+    }
   });
 
   it("does nothing without an upstream context", () => {

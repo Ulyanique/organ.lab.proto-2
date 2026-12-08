@@ -20,6 +20,10 @@ interface QueuedNote {
   duration: number;
   gate: number;
   anchor: boolean;
+  first: boolean;
+  last: boolean;
+  low: number;
+  high: number;
   harmonic: boolean;
   rest: boolean;
   expression: number;
@@ -33,6 +37,7 @@ const MOTIF_LIMIT = 4;
 export class MelodyUnit extends Generator {
   private motifs: Motif[] = [];
   private queue: QueuedNote[] = [];
+  private previousEnding: { degree: number; end: number } | null = null;
   private readonly rng: Rng;
   private contour: number;
   private rhythm: number;
@@ -58,6 +63,7 @@ export class MelodyUnit extends Generator {
   override reset(): void {
     super.reset();
     this.queue = [];
+    this.previousEnding = null;
   }
 
   run(win: Win): void {
@@ -73,9 +79,28 @@ export class MelodyUnit extends Generator {
       if (!note) break;
       const beat = this.nextBeat;
       if (!note.rest) {
-        const degree = note.harmonic
-          ? this.snapToChord(note.degree, upstream.chordAt(beat), upstream.scale)
-          : note.degree;
+        let degree = note.degree;
+        if (note.harmonic) {
+          const chord = upstream.chordAt(beat);
+          const previous = this.previousEnding;
+          // Only bridge nearby phrases; long rests remain free to restart elsewhere.
+          if (note.first && previous && beat >= previous.end && beat - previous.end <= 8) {
+            const low = Math.max(note.low, previous.degree - 4);
+            const high = Math.min(note.high, previous.degree + 4);
+            if (low <= high) {
+              degree =
+                this.snapToChord(clamp(degree, low, high), chord, upstream.scale, low, high) ??
+                this.snapToChord(note.degree, chord, upstream.scale, note.low, note.high) ??
+                note.degree;
+            } else {
+              degree =
+                this.snapToChord(degree, chord, upstream.scale, note.low, note.high) ?? degree;
+            }
+          } else {
+            degree = this.snapToChord(degree, chord, upstream.scale, note.low, note.high) ?? degree;
+          }
+        }
+        if (note.last) this.previousEnding = { degree, end: beat + note.duration };
         const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
         const naturalVelocity = this.rng.range(0.55, 0.95);
         const velocity =
@@ -174,6 +199,10 @@ export class MelodyUnit extends Generator {
         // The slot's duration still advances the clock; only its sounding part changes.
         gate: anchor ? 0.97 : 0.97 - 0.42 * articulation,
         anchor,
+        first: index === 0,
+        last: index === steps.length - 1,
+        low,
+        high,
         harmonic,
         rest,
         expression,
@@ -272,11 +301,26 @@ export class MelodyUnit extends Generator {
   }
 
   /** Pull a note onto the nearest chord tone. */
-  private snapToChord(degree: number, chord: Chord, scale: readonly number[]): number {
+  private snapToChord(
+    degree: number,
+    chord: Chord,
+    scale: readonly number[],
+    low: number,
+    high: number,
+  ): number | null {
     const pitchClasses = new Set(chord.semis.map((s) => mod(s, 12)));
-    for (const offset of [0, 1, -1, 2, -2, 3, -3]) {
-      if (pitchClasses.has(mod(degToSemi(scale, degree + offset), 12))) return degree + offset;
+    // Search the configured range, preserving the existing upward tie-break.
+    for (let distance = 0; distance <= high - low; distance++) {
+      for (const candidate of distance === 0 ? [degree] : [degree + distance, degree - distance]) {
+        if (
+          candidate >= low &&
+          candidate <= high &&
+          pitchClasses.has(mod(degToSemi(scale, candidate), 12))
+        ) {
+          return candidate;
+        }
+      }
     }
-    return degree;
+    return null;
   }
 }
