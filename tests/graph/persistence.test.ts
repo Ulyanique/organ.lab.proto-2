@@ -23,19 +23,27 @@ describe("parseGraph", () => {
     expect(old.nodes[0].params.phraseGaps).toBe(0.2);
     expect(old.nodes[0].params.chordTones).toBe(0.35);
     expect(old.nodes[0].params.expression).toBe(0);
+    expect(old.nodes[0].params.articulation).toBe(0);
     expect(old.nodes[0].params.density).toBe(0.4);
     const updated = {
       ...old,
       nodes: [
         {
           ...old.nodes[0],
-          params: { ...old.nodes[0].params, contour: 3, rhythm: 2, expression: 0.75 },
+          params: {
+            ...old.nodes[0].params,
+            contour: 3,
+            rhythm: 2,
+            expression: 0.75,
+            articulation: 0.8,
+          },
         },
       ],
     };
     expect(parseDocument(toDocument(updated))?.nodes[0].params.contour).toBe(3);
     expect(parseDocument(toDocument(updated))?.nodes[0].params.rhythm).toBe(2);
     expect(parseDocument(toDocument(updated))?.nodes[0].params.expression).toBe(0.75);
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.articulation).toBe(0.8);
   });
 
   it("rejects payloads that are not objects with node/edge arrays", () => {

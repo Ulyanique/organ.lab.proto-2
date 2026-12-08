@@ -256,7 +256,11 @@ soft rise toward the middle and fall at the end of each phrase. At 0% the origin
 velocity behaviour is unchanged; 100% uses the phrase shape. Rests still occupy a
 position in the shape, so the loudest point may fall on a rest. The control takes
 effect on the next phrase and its audible effect depends on the connected instrument.
-Older patches default to 0% accents and use **Разный**, **Свободный**, 20% internal rests,
+**Отрывистость** shortens sounding interior notes from 97% to 55% of their rhythmic
+slot, while the first and last notes stay at 97%. It does not move note onsets or
+remove notes, unlike **Паузы внутри**. Changes take effect on the next phrase;
+the instrument's attack, release and effects can make the separation less audible.
+Older patches default to 0% accents and articulation and use **Разный**, **Свободный**, 20% internal rests,
 and 35% chord support by default. A fixed injected RNG seed reproduces the same notes for the same scheduling and context; the app normally uses its
 process-wide random generator rather than exposing a seed control.
 

@@ -597,6 +597,73 @@ describe("MelodyUnit", () => {
     throw new Error("new phrase did not use the accent setting");
   });
 
+  it("shortens interior note gates without changing phrase onsets, pitch, or randomness", () => {
+    const render = (articulation: number, chunk: number) => {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        {
+          ...defaultParams("melody"),
+          articulation,
+          phraseGaps: 0.4,
+          density: 0.8,
+        },
+        { rng: createRng(39) },
+      );
+      const sink = fakeSink();
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.sinks.push(sink);
+      for (let beat = 0; beat < 128; beat += chunk)
+        melody.run(windowOf(beat, beat + chunk, beat * 0.5));
+      return sink.notes;
+    };
+    const legato = render(0, 4);
+    const short = render(1, 4);
+    expect(short).toEqual(render(1, 8));
+    expect(short.map(([pitch, time, , velocity]) => [pitch, time, velocity])).toEqual(
+      legato.map(([pitch, time, , velocity]) => [pitch, time, velocity]),
+    );
+    expect(short.some((note, i) => note[2] < legato[i][2])).toBe(true);
+    expect(short.every((note, i) => note[2] <= legato[i][2] && note[2] > 0)).toBe(true);
+  });
+
+  it("preserves anchor gates and samples articulation when composing the phrase", () => {
+    const params = { ...defaultParams("melody"), articulation: 1, phraseGaps: 0, rhythm: 1 };
+    const melody = new MelodyUnit(fakeHost(), "m", params, { rng: createRng(18) });
+    const sink = fakeSink();
+    melody.contextSource = { getContext: () => keyCtx() };
+    melody.sinks.push(sink);
+    melody.run(windowOf(0, 0.01));
+    const state = melody as unknown as {
+      queue: { duration: number; gate: number; anchor: boolean }[];
+      motifs: { steps: { duration: number }[] }[];
+    };
+    const queue = state.queue.slice();
+    expect(queue.filter((note) => !note.anchor).length).toBeGreaterThan(0);
+    expect(
+      queue.filter((note) => !note.anchor).every((note) => Math.abs(note.gate - 0.55) < 1e-12),
+    ).toBe(true);
+    expect(queue.at(-1)?.gate).toBe(0.97);
+    const steps = state.motifs.at(-1)!.steps;
+    expect(sink.notes[0][2]).toBeCloseTo(steps[0].duration * 0.5 * 0.97);
+    melody.setParams({ ...params, articulation: 0 });
+    expect(state.queue).toEqual(queue);
+    const phraseEnd = steps.reduce((sum, step) => sum + step.duration, 0);
+    melody.run(windowOf(0.01, phraseEnd, 0.005));
+    expect(sink.notes).toHaveLength(steps.length);
+    queue.forEach((note, index) =>
+      expect(sink.notes[index + 1][2]).toBeCloseTo(note.duration * 0.5 * note.gate),
+    );
+    for (let beat = phraseEnd; beat < phraseEnd + 100; beat += 1) {
+      melody.run(windowOf(beat, beat + 1, beat * 0.5));
+      if (state.queue.length > 0) {
+        expect(state.queue.every((note) => note.gate === 0.97)).toBe(true);
+        return;
+      }
+    }
+    throw new Error("next phrase was not composed");
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();

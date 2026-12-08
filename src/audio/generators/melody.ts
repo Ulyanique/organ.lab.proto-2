@@ -18,6 +18,7 @@ interface Motif {
 interface QueuedNote {
   degree: number;
   duration: number;
+  gate: number;
   anchor: boolean;
   harmonic: boolean;
   rest: boolean;
@@ -79,7 +80,7 @@ export class MelodyUnit extends Generator {
         const naturalVelocity = this.rng.range(0.55, 0.95);
         const velocity =
           naturalVelocity * (1 - note.expressionAmount) + note.expression * note.expressionAmount;
-        this.emit(midi, win.t0 + (beat - win.b0) * spb, note.duration * spb * 0.97, velocity);
+        this.emit(midi, win.t0 + (beat - win.b0) * spb, note.duration * spb * note.gate, velocity);
       }
       this.nextBeat += note.duration;
       if (this.queue.length === 0) this.nextBeat += this.restLength(beat);
@@ -152,6 +153,7 @@ export class MelodyUnit extends Generator {
     const gapChance = clamp(this.num("phraseGaps"), 0, 1);
     const chordChance = clamp(this.num("chordTones"), 0, 1);
     const expressionAmount = clamp(this.num("expression"), 0, 1);
+    const articulation = clamp(this.num("articulation"), 0, 1);
     this.queue = steps.map((step, index) => {
       if (index > 0) {
         current += step.delta;
@@ -169,6 +171,8 @@ export class MelodyUnit extends Generator {
       return {
         degree: current,
         duration: step.duration,
+        // The slot's duration still advances the clock; only its sounding part changes.
+        gate: anchor ? 0.97 : 0.97 - 0.42 * articulation,
         anchor,
         harmonic,
         rest,
