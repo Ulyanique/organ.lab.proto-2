@@ -236,16 +236,20 @@ be audible. Listen while adjusting, and increase gradually.
 The **Мелодия** node offers **Контур**: **Разный** chooses a new phrase shape,
 **Плавный** favours scale steps, **Арка** rises and falls (or falls and rises),
 and **Скачки** favours larger intervals followed by a return step. The first and
-last notes still follow the current chord; the other notes stay in the selected
-scale. **Память** reuses and varies motifs, including mirrored and reversed
+last notes are drawn toward the current chord. **Опора на аккорд** controls the
+probability of also drawing each sounding interior note to a nearby chord tone
+(default 35%; 0 leaves only the phrase endpoints). Notes remain in the selected
+scale; if the chord has no tone in that scale, the original degree is retained.
+The chord is checked when each note is scheduled, so it can change mid-phrase.
+**Память** reuses and varies motifs, including mirrored and reversed
 contours. **Ритм** selects **Свободный** (varied durations), **Ровный** (even
 pulses), or **Пунктир** (long-short pairs); each phrase ends with a longer note.
 The **Плотность** control still changes the approximate duration. **Пауза** controls
 the space between phrases; **Паузы внутри** controls the probability of silent steps
 inside a phrase (default 20%; set to 0 to disable). First and last notes are never
 replaced by rests, nor are two consecutive steps. Changes take effect after the
-current phrase. Older patches use **Разный**, **Свободный**, and 20% by default. A fixed injected RNG seed reproduces the
-same notes for the same scheduling and context; the app normally uses its
+current phrase. Older patches use **Разный**, **Свободный**, 20% internal rests,
+and 35% chord support by default. A fixed injected RNG seed reproduces the same notes for the same scheduling and context; the app normally uses its
 process-wide random generator rather than exposing a seed control.
 
 ### Visual monitoring

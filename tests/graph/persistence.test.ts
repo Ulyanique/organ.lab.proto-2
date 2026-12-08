@@ -21,6 +21,7 @@ describe("parseGraph", () => {
     expect(old.nodes[0].params.contour).toBe(0);
     expect(old.nodes[0].params.rhythm).toBe(0);
     expect(old.nodes[0].params.phraseGaps).toBe(0.2);
+    expect(old.nodes[0].params.chordTones).toBe(0.35);
     expect(old.nodes[0].params.density).toBe(0.4);
     const updated = {
       ...old,

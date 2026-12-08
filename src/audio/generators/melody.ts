@@ -14,6 +14,7 @@ interface QueuedNote {
   degree: number;
   duration: number;
   anchor: boolean;
+  harmonic: boolean;
   rest: boolean;
 }
 
@@ -64,7 +65,7 @@ export class MelodyUnit extends Generator {
       if (!note) break;
       const beat = this.nextBeat;
       if (!note.rest) {
-        const degree = note.anchor
+        const degree = note.harmonic
           ? this.snapToChord(note.degree, upstream.chordAt(beat), upstream.scale)
           : note.degree;
         const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
@@ -139,6 +140,7 @@ export class MelodyUnit extends Generator {
     let current = start;
     let previousRest = false;
     const gapChance = clamp(this.num("phraseGaps"), 0, 1);
+    const chordChance = clamp(this.num("chordTones"), 0, 1);
     this.queue = steps.map((step, index) => {
       if (index > 0) {
         current += step.delta;
@@ -149,7 +151,9 @@ export class MelodyUnit extends Generator {
       // Never silence an anchor or two consecutive steps; preserve phrase length.
       const rest = !anchor && !previousRest && gapChance > 0 && this.rng.next() < gapChance;
       previousRest = rest;
-      return { degree: current, duration: step.duration, anchor, rest };
+      // Choose during composition, resolve against the chord at the actual note beat.
+      const harmonic = anchor || (!rest && chordChance > 0 && this.rng.next() < chordChance);
+      return { degree: current, duration: step.duration, anchor, harmonic, rest };
     });
   }
 
@@ -245,7 +249,7 @@ export class MelodyUnit extends Generator {
   /** Pull a note onto the nearest chord tone. */
   private snapToChord(degree: number, chord: Chord, scale: readonly number[]): number {
     const pitchClasses = new Set(chord.semis.map((s) => mod(s, 12)));
-    for (const offset of [0, 1, -1, 2, -2]) {
+    for (const offset of [0, 1, -1, 2, -2, 3, -3]) {
       if (pitchClasses.has(mod(degToSemi(scale, degree + offset), 12))) return degree + offset;
     }
     return degree;

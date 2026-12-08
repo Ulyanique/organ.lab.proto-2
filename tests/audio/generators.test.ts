@@ -427,6 +427,56 @@ describe("MelodyUnit", () => {
     throw new Error("new phrases did not include internal rests");
   });
 
+  it("uses the chord at each note beat when chord support is full", () => {
+    const scale = [0, 2, 3, 5, 7, 8, 10];
+    const chordAt = (beat: number) => ({
+      degree: 0,
+      name: "test",
+      start: Math.floor(beat / 4) * 4,
+      end: Math.floor(beat / 4) * 4 + 4,
+      semis: Math.floor(beat / 4) % 2 === 0 ? [0, 3, 7] : [5, 8, 0],
+    });
+    const melody = new MelodyUnit(
+      fakeHost(),
+      "m",
+      { ...defaultParams("melody"), chordTones: 1, phraseGaps: 0, density: 0.8 },
+      { rng: createRng(14) },
+    );
+    const sink = fakeSink();
+    melody.contextSource = { getContext: () => ({ root: 2, scale, modeName: "test", chordAt }) };
+    melody.sinks.push(sink);
+    for (let beat = 0; beat < 128; beat += 4) melody.run(windowOf(beat, beat + 4, beat * 0.5));
+    expect(sink.notes.length).toBeGreaterThan(20);
+    const chordsUsed = new Set<number>();
+    for (const [midi, time] of sink.notes) {
+      const beat = time * 2;
+      chordsUsed.add(Math.floor(beat / 4) % 2);
+      const pitchClass = (((midi - 2) % 12) + 12) % 12;
+      expect(chordAt(beat).semis.map((semi) => ((semi % 12) + 12) % 12)).toContain(pitchClass);
+    }
+    expect(chordsUsed.size).toBe(2);
+  });
+
+  it("only adds optional chord support to interior sounding notes", () => {
+    for (const chordTones of [0, 1]) {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        { ...defaultParams("melody"), chordTones, phraseGaps: 0 },
+        { rng: createRng(25) },
+      );
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.run(windowOf(0, 0.01));
+      const queue = (melody as unknown as { queue: { anchor: boolean; harmonic: boolean }[] })
+        .queue;
+      expect(queue.some((note) => !note.anchor)).toBe(true);
+      expect(
+        queue.filter((note) => !note.anchor).every((note) => note.harmonic === (chordTones === 1)),
+      ).toBe(true);
+      expect(queue.at(-1)?.harmonic).toBe(true);
+    }
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();
