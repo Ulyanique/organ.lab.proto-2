@@ -154,11 +154,11 @@ export class MelodyUnit extends Generator {
       start = center + this.rng.int(-spread, spread);
     }
     const rhythm = Math.round(this.num("rhythm"));
-    if (rhythm === 1 || rhythm === 2) {
+    if (rhythm === 1 || rhythm === 2 || rhythm === 3) {
       const base = [0.5, 1, 2, 4].reduce((best, value) =>
         Math.abs(value - target) < Math.abs(best - target) ? value : best,
       );
-      // Even pulses or long-short pairs, with a held closing note for phrasing.
+      // Even pulses or alternating long-short / short-long pairs; hold the ending.
       steps = steps.map((step, index) => ({
         ...step,
         duration:
@@ -166,7 +166,7 @@ export class MelodyUnit extends Generator {
             ? base * 2
             : rhythm === 1
               ? base
-              : base * (index % 2 === 0 ? 1.5 : 0.5),
+              : base * ((index % 2 === 0) === (rhythm === 2) ? 1.5 : 0.5),
       }));
     }
     start = clamp(start, low, high);

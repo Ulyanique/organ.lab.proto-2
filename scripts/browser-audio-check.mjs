@@ -465,6 +465,32 @@ try {
     assert(end - start > wallSeconds * 0.7, `${name}: audio clock is not keeping up`);
     assert(audibleSamples >= peaks.length * 0.5, `${name}: output was mostly silent`);
   }
+  // Select the reverse-dotted rhythm in a live patch, start a fresh melody
+  // phrase, and inspect both the generated pattern and browser audio signal.
+  await page.evaluate(async () => {
+    const engine = (await import("/src/audio/engine.ts")).engine;
+    const graph = (await import("/src/graph/presets.ts")).DEFAULT_PRESET.build();
+    for (const node of graph.nodes) {
+      if (node.type === "melody") node.params = { ...node.params, rhythm: 3, phraseGaps: 0 };
+    }
+    engine.setGraph(graph);
+    engine.runtime.units.get("mel").reset();
+  });
+  await page.waitForTimeout(5000);
+  const reverseDotted = await page.evaluate(async () => {
+    const engine = (await import("/src/audio/engine.ts")).engine;
+    const melody = engine.runtime.units.get("mel");
+    return {
+      diagnostics: engine.outputDiagnostics(),
+      durations: melody.motifs.at(-1)?.steps.map((step) => step.duration),
+    };
+  });
+  assert(reverseDotted.durations?.length >= 3, "reverse-dotted melody phrase was not generated");
+  assert.equal(reverseDotted.durations[1], reverseDotted.durations[0] * 3);
+  assert.equal(reverseDotted.durations.at(-1), reverseDotted.durations[0] * 4);
+  assert.equal(reverseDotted.diagnostics.state, "running");
+  assert(reverseDotted.diagnostics.output > 0.0001, "reverse-dotted patch produced no output");
+  console.log("PASS: reverse-dotted melody phrase and browser output");
   // Exercise couplers on held notes, then disable and re-enable them while
   // playback continues. The patch stays otherwise identical across updates.
   for (const enabled of [1, 0, 1, 0]) {

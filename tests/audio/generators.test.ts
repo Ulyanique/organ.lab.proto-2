@@ -303,8 +303,8 @@ describe("MelodyUnit", () => {
     expect(internals.motifs.length).toBeGreaterThan(0);
   });
 
-  it("gives even and dotted phrases distinct, bounded rhythmic patterns", () => {
-    for (const rhythm of [1, 2]) {
+  it("gives even, dotted and reverse-dotted phrases distinct, bounded rhythmic patterns", () => {
+    for (const rhythm of [1, 2, 3]) {
       const melody = new MelodyUnit(
         fakeHost(),
         "m",
@@ -321,16 +321,22 @@ describe("MelodyUnit", () => {
       if (rhythm === 1) {
         expect(durations.slice(0, -1).every((duration) => duration === durations[0])).toBe(true);
         expect(durations.at(-1)).toBe(durations[0] * 2);
-      } else {
+      } else if (rhythm === 2) {
         expect(durations[0]).toBe(durations[1] * 3);
         expect(durations.at(-1)).toBe(durations[1] * 4);
+      } else {
+        expect(durations[1]).toBe(durations[0] * 3);
+        expect(durations.at(-1)).toBe(durations[0] * 4);
+      }
+      for (let i = 0; i < durations.length - 1; i++) {
+        if (rhythm !== 1) expect(durations[i]).toBe(durations[i % 2]);
       }
       expect(durations.every((duration) => duration >= 0.25 && duration <= 8)).toBe(true);
     }
   });
 
   it("keeps rhythm reproducible across scheduling windows and changes it at the next phrase", () => {
-    for (const rhythm of [0, 1, 2]) {
+    for (const rhythm of [0, 1, 2, 3]) {
       const renderRhythm = (chunk: number) => {
         const melody = new MelodyUnit(
           fakeHost(),
@@ -357,9 +363,16 @@ describe("MelodyUnit", () => {
     melody.run(windowOf(0, 0.01));
     const state = melody as unknown as { queue: unknown[]; motifs: unknown[] };
     const queued = state.queue.slice();
-    melody.setParams({ ...defaultParams("melody"), memory: 1, rhythm: 2 });
+    melody.setParams({ ...defaultParams("melody"), memory: 1, rhythm: 3 });
     expect(state.queue).toEqual(queued);
     expect(state.motifs).toHaveLength(0);
+    for (let beat = 1; beat < 100 && state.motifs.length === 0; beat += 1) {
+      melody.run(windowOf(beat, beat + 1, beat * 0.5));
+    }
+    const motifs = state.motifs as { steps: { duration: number }[] }[];
+    const durations = motifs[0].steps.map((step) => step.duration);
+    expect(durations[1]).toBe(durations[0] * 3);
+    expect(durations.at(-1)).toBe(durations[0] * 4);
   });
 
   it("adds internal rests without silencing anchors or consecutive steps", () => {

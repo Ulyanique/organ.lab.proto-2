@@ -33,7 +33,7 @@ describe("parseGraph", () => {
           params: {
             ...old.nodes[0].params,
             contour: 3,
-            rhythm: 2,
+            rhythm: 3,
             expression: 0.75,
             articulation: 0.8,
           },
@@ -41,7 +41,7 @@ describe("parseGraph", () => {
       ],
     };
     expect(parseDocument(toDocument(updated))?.nodes[0].params.contour).toBe(3);
-    expect(parseDocument(toDocument(updated))?.nodes[0].params.rhythm).toBe(2);
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.rhythm).toBe(3);
     expect(parseDocument(toDocument(updated))?.nodes[0].params.expression).toBe(0.75);
     expect(parseDocument(toDocument(updated))?.nodes[0].params.articulation).toBe(0.8);
   });

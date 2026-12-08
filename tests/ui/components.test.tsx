@@ -112,6 +112,19 @@ describe("Choice", () => {
     expect(onChange).toHaveBeenCalledWith(1);
   });
 
+  it("exposes the reverse-dotted melody rhythm through the selector", async () => {
+    const spec = SPECS.melody.params.find((param) => param.key === "rhythm");
+    if (!spec || spec.kind !== "choice") throw new Error("missing melody rhythm selector");
+    const onChange = vi.fn();
+    const view = render(<Choice spec={spec} value={2} onChange={onChange} />);
+    await userEvent.click(screen.getByRole("button", { name: "Ритм: следующий" }));
+    expect(onChange).toHaveBeenCalledWith(3);
+    view.rerender(<Choice spec={spec} value={3} onChange={onChange} />);
+    expect(screen.getByText("Обратный пунктир")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ритм: следующий" }));
+    expect(onChange).toHaveBeenLastCalledWith(0);
+  });
+
   it("shows the current option", () => {
     render(<Choice spec={choiceSpec} value={1} onChange={() => {}} />);
     expect(screen.getByText("Тоника")).toBeInTheDocument();

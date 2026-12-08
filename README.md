@@ -251,7 +251,9 @@ and reversed contours. Up to four recent phrases are held in temporary memory;
 newer ones are favoured but an older one can return. At 0, new motifs are made
 instead. Changing contour or rhythm clears this motif bank while the current phrase finishes;
 it is not stored in the patch. **Ритм** selects **Свободный** (varied durations), **Ровный** (even
-pulses), or **Пунктир** (long-short pairs); each phrase ends with a longer note.
+pulses), **Пунктир** (long-short pairs), or **Обратный пунктир** (short-long
+pairs); each phrase ends with a longer note. The pattern is relative to the phrase,
+not aligned to a global musical meter.
 The **Плотность** control still changes the approximate duration. **Пауза** controls
 the space between phrases; **Паузы внутри** controls the probability of silent steps
 inside a phrase (default 20%; set to 0 to disable). First and last notes are never
