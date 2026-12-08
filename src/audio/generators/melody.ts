@@ -25,19 +25,23 @@ export class MelodyUnit extends Generator {
   private queue: QueuedNote[] = [];
   private readonly rng: Rng;
   private contour: number;
+  private rhythm: number;
 
   constructor(host: UnitHost, id: string, params: Params, deps: { rng?: Rng } = {}) {
     super(host, id, params);
     this.rng = deps.rng ?? globalRng;
     this.contour = this.num("contour");
+    this.rhythm = this.num("rhythm");
   }
 
   protected override onParams(): void {
     const contour = this.num("contour");
-    if (contour !== this.contour) {
-      // Finish the queued phrase, then create a fresh motif in the new contour.
+    const rhythm = this.num("rhythm");
+    if (contour !== this.contour || rhythm !== this.rhythm) {
+      // Finish the queued phrase, then create a fresh motif with the new settings.
       this.steps = [];
       this.contour = contour;
+      this.rhythm = rhythm;
     }
   }
 
@@ -108,6 +112,22 @@ export class MelodyUnit extends Generator {
       steps = this.fresh(target);
       const spread = Math.max(1, Math.floor(range / 3));
       start = center + this.rng.int(-spread, spread);
+    }
+    const rhythm = Math.round(this.num("rhythm"));
+    if (rhythm === 1 || rhythm === 2) {
+      const base = [0.5, 1, 2, 4].reduce((best, value) =>
+        Math.abs(value - target) < Math.abs(best - target) ? value : best,
+      );
+      // Even pulses or long-short pairs, with a held closing note for phrasing.
+      steps = steps.map((step, index) => ({
+        ...step,
+        duration:
+          index === steps.length - 1
+            ? base * 2
+            : rhythm === 1
+              ? base
+              : base * (index % 2 === 0 ? 1.5 : 0.5),
+      }));
     }
     start = clamp(start, low, high);
     this.steps = steps;

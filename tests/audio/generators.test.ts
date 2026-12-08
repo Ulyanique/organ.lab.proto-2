@@ -303,6 +303,63 @@ describe("MelodyUnit", () => {
     expect(internals.steps.length).toBeGreaterThan(0);
   });
 
+  it("gives even and dotted phrases distinct, bounded rhythmic patterns", () => {
+    for (const rhythm of [1, 2]) {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        { ...defaultParams("melody"), rhythm, memory: 1 },
+        { rng: createRng(31) },
+      );
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.run(windowOf(0, 0.01));
+      const steps = (melody as unknown as { steps: { duration: number }[] }).steps;
+      expect(steps.length).toBeGreaterThanOrEqual(3);
+      const durations = steps.map((step) => step.duration);
+      if (rhythm === 1) {
+        expect(durations.slice(0, -1).every((duration) => duration === durations[0])).toBe(true);
+        expect(durations.at(-1)).toBe(durations[0] * 2);
+      } else {
+        expect(durations[0]).toBe(durations[1] * 3);
+        expect(durations.at(-1)).toBe(durations[1] * 4);
+      }
+      expect(durations.every((duration) => duration >= 0.25 && duration <= 8)).toBe(true);
+    }
+  });
+
+  it("keeps rhythm reproducible across scheduling windows and changes it at the next phrase", () => {
+    for (const rhythm of [0, 1, 2]) {
+      const renderRhythm = (chunk: number) => {
+        const melody = new MelodyUnit(
+          fakeHost(),
+          "m",
+          { ...defaultParams("melody"), rhythm, density: 0.8 },
+          { rng: createRng(15) },
+        );
+        const sink = fakeSink();
+        melody.contextSource = { getContext: () => keyCtx() };
+        melody.sinks.push(sink);
+        for (let beat = 0; beat < 128; beat += chunk)
+          melody.run(windowOf(beat, beat + chunk, beat * 0.5));
+        return sink.notes;
+      };
+      expect(renderRhythm(4)).toEqual(renderRhythm(8));
+    }
+    const melody = new MelodyUnit(
+      fakeHost(),
+      "m",
+      { ...defaultParams("melody"), memory: 1 },
+      { rng: createRng(8) },
+    );
+    melody.contextSource = { getContext: () => keyCtx() };
+    melody.run(windowOf(0, 0.01));
+    const state = melody as unknown as { queue: unknown[]; steps: unknown[] };
+    const queued = state.queue.slice();
+    melody.setParams({ ...defaultParams("melody"), memory: 1, rhythm: 2 });
+    expect(state.queue).toEqual(queued);
+    expect(state.steps).toHaveLength(0);
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();

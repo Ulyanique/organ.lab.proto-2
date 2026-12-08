@@ -19,12 +19,14 @@ describe("parseGraph", () => {
     };
     const old = parseGraph(raw)!;
     expect(old.nodes[0].params.contour).toBe(0);
+    expect(old.nodes[0].params.rhythm).toBe(0);
     expect(old.nodes[0].params.density).toBe(0.4);
     const updated = {
       ...old,
-      nodes: [{ ...old.nodes[0], params: { ...old.nodes[0].params, contour: 3 } }],
+      nodes: [{ ...old.nodes[0], params: { ...old.nodes[0].params, contour: 3, rhythm: 2 } }],
     };
     expect(parseDocument(toDocument(updated))?.nodes[0].params.contour).toBe(3);
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.rhythm).toBe(2);
   });
 
   it("rejects payloads that are not objects with node/edge arrays", () => {

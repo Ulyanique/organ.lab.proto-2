@@ -48,6 +48,13 @@ export const GENERATOR_SPECS: readonly NodeSpec[] = [
         options: ["Разный", "Плавный", "Арка", "Скачки"],
         def: 0,
       },
+      {
+        kind: "choice",
+        key: "rhythm",
+        label: "Ритм",
+        options: ["Свободный", "Ровный", "Пунктир"],
+        def: 0,
+      },
       { kind: "slider", key: "density", label: "Плотность", min: 0, max: 1, def: 0.3, pct: true },
       {
         kind: "slider",

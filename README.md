@@ -238,8 +238,11 @@ The **Мелодия** node offers **Контур**: **Разный** chooses a 
 and **Скачки** favours larger intervals followed by a return step. The first and
 last notes still follow the current chord; the other notes stay in the selected
 scale. **Память** reuses and varies motifs, including mirrored and reversed
-contours. Changing the contour takes effect after the current phrase. Older patches
-without this setting use **Разный**. A fixed injected RNG seed reproduces the
+contours. **Ритм** selects **Свободный** (varied durations), **Ровный** (even
+pulses), or **Пунктир** (long-short pairs); each phrase ends with a longer note.
+The **Плотность** control still changes the approximate duration. Changing either
+setting takes effect after the current phrase. Older patches use **Разный** and
+**Свободный** by default. A fixed injected RNG seed reproduces the
 same notes for the same scheduling and context; the app normally uses its
 process-wide random generator rather than exposing a seed control.
 
