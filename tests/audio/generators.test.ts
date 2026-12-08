@@ -16,6 +16,7 @@ import { ChoraleUnit } from "../../src/audio/generators/chorale";
 import { ClockUnit } from "../../src/audio/generators/clock";
 import { KeyUnit } from "../../src/audio/generators/key";
 import { defaultParams } from "../../src/graph/spec";
+import { PRESETS } from "../../src/graph/presets";
 
 function fakeHost(): UnitHost & { pulses: [string, number, number][] } {
   const pulses: [string, number, number][] = [];
@@ -827,6 +828,33 @@ describe("MelodyUnit", () => {
       expect(sink.notes.length).toBeGreaterThan(10);
       expect(sink.notes.every(([midi]) => allowed.has(midi))).toBe(true);
     }
+  });
+
+  it("generates distinct reproducible phrases from the factory melody settings", () => {
+    const renderPreset = (index: number, chunk: number) => {
+      const graph = PRESETS[index].build();
+      const params = graph.nodes.find((node) => node.type === "melody")!.params;
+      const melody = new MelodyUnit(fakeHost(), "m", params, { rng: createRng(45) });
+      const sink = fakeSink();
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.sinks.push(sink);
+      for (let beat = 0; beat < 256; beat += chunk)
+        melody.run(windowOf(beat, beat + chunk, beat * 0.5));
+      return sink.notes;
+    };
+    const notes = PRESETS.map((_, i) => renderPreset(i, 4));
+    notes.forEach((phrase, i) => {
+      expect(phrase.length).toBeGreaterThan(10);
+      expect(phrase).toEqual(renderPreset(i, 8));
+      expect(
+        phrase.every(([pitch, time, duration, velocity]) =>
+          [pitch, time, duration, velocity].every(Number.isFinite),
+        ),
+      ).toBe(true);
+    });
+    expect(notes[0]).not.toEqual(notes[1]);
+    expect(notes[1]).not.toEqual(notes[2]);
+    expect(notes[0]).not.toEqual(notes[2]);
   });
 
   it("does nothing without an upstream context", () => {

@@ -271,6 +271,15 @@ Older patches default to 0% accents and articulation and use **Разный**, *
 and 35% chord support by default. A fixed injected RNG seed reproduces the same notes for the same scheduling and context; the app normally uses its
 process-wide random generator rather than exposing a seed control.
 
+### Factory melody characters
+
+The factory patches use different melody settings: **Крипта** favours a smooth
+contour and free rhythm, **Ночная служба** uses an arc and reverse-dotted rhythm,
+and **Бездна** favours leaps with more internal rests. Their chord support and
+phrase accents also differ. These are starting points, not fixed arrangements:
+all controls remain editable. Saved patches retain their own values; selecting a
+factory preset again loads its current factory settings.
+
 ### Visual monitoring
 
 The status bar reports the approximate number of currently scheduled sounding or
