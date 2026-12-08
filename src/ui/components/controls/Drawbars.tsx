@@ -1,7 +1,8 @@
 import { clamp } from "../../../core/math";
 import { FOOTAGES } from "../../../graph/spec";
-import { capturePointer, hasPointerCapture } from "../../lib/pointer";
+import { capturePointer } from "../../lib/pointer";
 import { useControlGesture } from "../../hooks/useControlGesture";
+import { useLatest } from "../../hooks/useLatest";
 
 interface DrawbarsProps {
   value: readonly number[];
@@ -12,9 +13,10 @@ const MAX_LEVEL = 8;
 
 /** Hammond-style drawbar bank: drag vertically to set each harmonic's level. */
 export function Drawbars({ value, onChange }: DrawbarsProps) {
-  const { gesture, begin, end } = useControlGesture();
+  const { begin, end } = useControlGesture();
   const setAt = (index: number, clientY: number, element: HTMLElement, group: symbol) => {
     const rect = element.getBoundingClientRect();
+    if (rect.height <= 0) return;
     const normalised = clamp(1 - (clientY - rect.top) / rect.height, 0, 1);
     const level = Math.round(normalised * MAX_LEVEL);
     if (level === value[index]) return;
@@ -22,6 +24,8 @@ export function Drawbars({ value, onChange }: DrawbarsProps) {
     next[index] = level;
     onChange(next, group);
   };
+
+  const setAtRef = useLatest(setAt);
 
   return (
     <div
@@ -41,19 +45,13 @@ export function Drawbars({ value, onChange }: DrawbarsProps) {
             className="relative h-[62px] w-[19px] cursor-ns-resize touch-none border border-[#2b2b32] hover:border-[#55555e] focus-visible:border-white"
             onPointerDown={(event) => {
               event.stopPropagation();
-              const group = begin(event.pointerId, index);
+              const element = event.currentTarget;
+              const group = begin(event.pointerId, (move, token) =>
+                setAtRef.current(index, move.clientY, element, token),
+              );
               if (!group) return;
-              capturePointer(event.currentTarget, event.pointerId);
-              setAt(index, event.clientY, event.currentTarget, group);
-            }}
-            onPointerMove={(event) => {
-              if (
-                gesture.current?.pointerId === event.pointerId &&
-                gesture.current.index === index &&
-                hasPointerCapture(event.currentTarget, event.pointerId)
-              ) {
-                setAt(index, event.clientY, event.currentTarget, gesture.current.group);
-              }
+              capturePointer(element, event.pointerId);
+              setAt(index, event.clientY, element, group);
             }}
             onPointerUp={(event) => {
               end(event.pointerId);

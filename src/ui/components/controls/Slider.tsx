@@ -2,8 +2,9 @@ import { useRef } from "react";
 import { clamp } from "../../../core/math";
 import type { SliderSpec } from "../../../graph/specTypes";
 import { formatSliderValue } from "../../lib/format";
-import { capturePointer, hasPointerCapture } from "../../lib/pointer";
+import { capturePointer } from "../../lib/pointer";
 import { useControlGesture } from "../../hooks/useControlGesture";
+import { useLatest } from "../../hooks/useLatest";
 
 interface SliderProps {
   spec: SliderSpec;
@@ -28,7 +29,7 @@ interface SliderProps {
  */
 export function Slider({ spec, value, onChange }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const { gesture, begin, end } = useControlGesture();
+  const { begin, end } = useControlGesture();
 
   const toNormalised = (raw: number) =>
     spec.log
@@ -47,9 +48,11 @@ export function Slider({ spec, value, onChange }: SliderProps) {
     const track = trackRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return;
     onChange(fromNormalised(clamp((clientX - rect.left) / rect.width, 0, 1)), group);
   };
 
+  const setFromPointerRef = useLatest(setFromPointer);
   const normalised = clamp(toNormalised(value), 0, 1);
   const percent = normalised * 100;
 
@@ -72,18 +75,12 @@ export function Slider({ spec, value, onChange }: SliderProps) {
         className="relative h-[14px] cursor-ew-resize touch-none"
         onPointerDown={(event) => {
           event.stopPropagation();
-          const group = begin(event.pointerId);
+          const group = begin(event.pointerId, (move, token) =>
+            setFromPointerRef.current(move.clientX, token),
+          );
           if (!group) return;
           capturePointer(event.currentTarget, event.pointerId);
           setFromPointer(event.clientX, group);
-        }}
-        onPointerMove={(event) => {
-          if (
-            gesture.current?.pointerId === event.pointerId &&
-            hasPointerCapture(event.currentTarget, event.pointerId)
-          ) {
-            setFromPointer(event.clientX, gesture.current.group);
-          }
         }}
         onPointerUp={(event) => {
           end(event.pointerId);

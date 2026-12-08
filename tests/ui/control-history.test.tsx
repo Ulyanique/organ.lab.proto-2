@@ -147,6 +147,57 @@ describe("control gesture history", () => {
     expect(history.graph).toBe(initial);
   });
 
+  it("drags a slider outside its track without pointer capture and ignores another pointer", () => {
+    let history!: PatchHistory;
+    const { getByRole } = render(
+      <Harness
+        ready={(value) => {
+          history = value;
+        }}
+      />,
+    );
+    const slider = getByRole("slider", { name: "Голоса органа" });
+    prepare(slider);
+    slider.setPointerCapture = () => {
+      throw new Error("not supported");
+    };
+    slider.hasPointerCapture = () => false;
+    pointer(slider, "pointerdown", 1, 40, 0);
+    pointer(window, "pointermove", 2, 0, 0);
+    expect(history.graph.nodes[0].params.polyphony).toBe(10);
+    pointer(window, "pointermove", 1, 80, 0);
+    pointer(window, "pointerup", 1, 80, 0);
+    pointer(window, "pointermove", 1, 0, 0);
+    expect(history.graph.nodes[0].params.polyphony).toBe(19);
+    act(() => history.undo());
+    expect(history.graph).toBe(initial);
+    expect(history.canUndo).toBe(false);
+  });
+
+  it("drags a drawbar without pointer capture and stops after cancellation", () => {
+    let history!: PatchHistory;
+    const { getByRole } = render(
+      <Harness
+        ready={(value) => {
+          history = value;
+        }}
+      />,
+    );
+    const slider = getByRole("slider", { name: "Футаж 16" });
+    prepare(slider);
+    slider.setPointerCapture = () => {
+      throw new Error("not supported");
+    };
+    slider.hasPointerCapture = () => false;
+    pointer(slider, "pointerdown", 1, 0, 80);
+    pointer(window, "pointermove", 1, 0, 10);
+    pointer(window, "pointercancel", 1, 0, 10);
+    pointer(window, "pointermove", 1, 0, 100);
+    expect((history.graph.nodes[0].params.bars as number[])[0]).toBe(7);
+    act(() => history.undo());
+    expect(history.graph).toBe(initial);
+  });
+
   it("groups drawbar values and associated preset changes in one step", () => {
     let history!: PatchHistory;
     const { getByRole } = render(
