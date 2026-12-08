@@ -30,6 +30,7 @@ export interface PatchCanvasProps {
   onParams: (id: string, patch: Params) => void;
   onRemove: (id: string) => void;
   onConnect: (from: PortRef, to: PortRef) => void;
+  onRewire: (id: string, to: PortRef) => void;
   onDisconnect: (edgeId: string) => void;
   onZoomBy: (factor: number) => void;
   onFit: () => void;
@@ -59,6 +60,7 @@ export interface PatchCanvasProps {
 interface WireDrag {
   from: PortRef;
   type: PortType;
+  edgeId?: string;
   x: number;
   y: number;
 }
@@ -84,6 +86,7 @@ export function PatchCanvas({
   onParams,
   onRemove,
   onConnect,
+  onRewire,
   onDisconnect,
   onZoomBy,
   onFit,
@@ -297,13 +300,14 @@ export function PatchCanvas({
       const { graph, nodeMap, pointerToWorld } = gestureState.current;
 
       let from: PortRef = { node: node.id, port: index, dir: direction };
+      let edgeId: string | undefined;
       if (direction === "in") {
-        // Dragging from a connected input detaches the existing cable instead.
+        // Preview moving the last cable without changing the graph until drop.
         const existing = [...graph.edges]
           .reverse()
           .find((e) => e.to === node.id && e.toPort === index);
         if (existing) {
-          onDisconnect(existing.id);
+          edgeId = existing.id;
           from = { node: existing.from, port: existing.fromPort, dir: "out" };
         }
       }
@@ -314,7 +318,7 @@ export function PatchCanvas({
       const type = (from.dir === "out" ? fromSpec.outputs[from.port] : fromSpec.inputs[from.port])
         .type;
 
-      setWire({ from, type, ...pointerToWorld(event.clientX, event.clientY) });
+      setWire({ from, type, edgeId, ...pointerToWorld(event.clientX, event.clientY) });
 
       const move = (moveEvent: PointerEvent) => {
         if (moveEvent.pointerId !== pointerId) return;
@@ -342,19 +346,24 @@ export function PatchCanvas({
         const target = (
           document.elementFromPoint(upEvent.clientX, upEvent.clientY) as HTMLElement | null
         )?.closest<HTMLElement>("[data-port]");
-        if (!target) return;
-        onConnect(from, {
+        if (!target) {
+          if (edgeId) onDisconnect(edgeId);
+          return;
+        }
+        const to: PortRef = {
           node: target.dataset.node ?? "",
           port: Number(target.dataset.index),
           dir: target.dataset.direction as PortDirection,
-        });
+        };
+        if (edgeId) onRewire(edgeId, to);
+        else onConnect(from, to);
       };
       wireCleanup.current = cleanup;
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", cancel);
     },
-    [gestureState, onConnect, onDisconnect],
+    [gestureState, onConnect, onDisconnect, onRewire],
   );
 
   /* ── context menu ── */
@@ -484,12 +493,18 @@ export function PatchCanvas({
     const map = new Map<string, string>();
     if (!wire) return map;
     const direction: PortDirection = wire.from.dir === "out" ? "in" : "out";
+    const previewGraph = wire.edgeId
+      ? { ...graph, edges: graph.edges.filter((edge) => edge.id !== wire.edgeId) }
+      : graph;
     for (const node of graph.nodes) {
       const spec = SPECS[node.type];
       const ports = direction === "in" ? spec.inputs : spec.outputs;
       let flags = "";
       ports.forEach((_, index) => {
-        if (checkConnection(graph, wire.from, { node: node.id, port: index, dir: direction }).ok) {
+        if (
+          checkConnection(previewGraph, wire.from, { node: node.id, port: index, dir: direction })
+            .ok
+        ) {
           flags += `${direction === "in" ? "i" : "o"}${index};`;
         }
       });
@@ -567,22 +582,24 @@ export function PatchCanvas({
           height="1"
           aria-hidden="true"
         >
-          {graph.edges.map((edge) => {
-            const source = nodeMap.get(edge.from);
-            const target = nodeMap.get(edge.to);
-            if (!source || !target) return null;
-            const from = portPosition(source, "out", edge.fromPort);
-            const to = portPosition(target, "in", edge.toPort);
-            return (
-              <Cable
-                key={edge.id}
-                edgeId={edge.id}
-                d={cablePath(from, to)}
-                type={SPECS[source.type].outputs[edge.fromPort].type}
-                sourceNodeId={edge.from}
-              />
-            );
-          })}
+          {graph.edges
+            .filter((edge) => edge.id !== wire?.edgeId)
+            .map((edge) => {
+              const source = nodeMap.get(edge.from);
+              const target = nodeMap.get(edge.to);
+              if (!source || !target) return null;
+              const from = portPosition(source, "out", edge.fromPort);
+              const to = portPosition(target, "in", edge.toPort);
+              return (
+                <Cable
+                  key={edge.id}
+                  edgeId={edge.id}
+                  d={cablePath(from, to)}
+                  type={SPECS[source.type].outputs[edge.fromPort].type}
+                  sourceNodeId={edge.from}
+                />
+              );
+            })}
           {draggedCable && (
             <path
               d={draggedCable.d}

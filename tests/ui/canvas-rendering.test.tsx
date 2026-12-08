@@ -22,6 +22,7 @@ function props() {
     onParams: vi.fn(),
     onRemove: vi.fn(),
     onConnect: vi.fn(),
+    onRewire: vi.fn(),
     onDisconnect: vi.fn(),
     onZoomBy: vi.fn(),
     onFit: vi.fn(),
@@ -111,13 +112,14 @@ describe("memoized canvas gestures", () => {
     act(() => {
       input.dispatchEvent(event);
     });
-    expect(common.onDisconnect).toHaveBeenCalledWith("new-edge");
+    expect(common.onDisconnect).not.toHaveBeenCalled();
     const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
     Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => null });
     try {
       act(() => {
         window.dispatchEvent(new Event("pointerup"));
       });
+      expect(common.onDisconnect).toHaveBeenCalledWith("new-edge");
     } finally {
       if (original) Object.defineProperty(document, "elementFromPoint", original);
       else Reflect.deleteProperty(document, "elementFromPoint");
@@ -186,6 +188,52 @@ describe("cable gesture lifecycle", () => {
       });
       expect(common.onConnect).toHaveBeenCalledTimes(1);
       expect(container.querySelector('path[stroke="#ffffff"]')).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(document, "elementFromPoint", original);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+  });
+
+  it("preserves a connected input on cancel or blur and commits a drop once", () => {
+    const common = props();
+    const source = createNode("filter", 0, 0, {}, "source");
+    const first = createNode("output", 300, 0, {}, "first");
+    const second = createNode("output", 600, 0, {}, "second");
+    const graph: Graph = {
+      nodes: [source, first, second],
+      edges: [{ id: "edge", from: "source", fromPort: 0, to: "first", toPort: 0 }],
+    };
+    const { container } = render(<PatchCanvas {...common} graph={graph} />);
+    const from = container.querySelector('[data-node="first"][data-direction="in"]')!;
+    const to = container.querySelector('[data-node="second"][data-direction="in"]')!;
+    const original = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => to });
+    try {
+      act(() => {
+        from.dispatchEvent(pointer("pointerdown", 1));
+      });
+      expect(container.querySelector('[data-edge-id="edge"]')).toBeNull();
+      expect(common.onDisconnect).not.toHaveBeenCalled();
+      act(() => {
+        window.dispatchEvent(pointer("pointercancel", 1));
+      });
+      expect(container.querySelector('[data-edge-id="edge"]')).not.toBeNull();
+      act(() => {
+        from.dispatchEvent(pointer("pointerdown", 2));
+        window.dispatchEvent(new Event("blur"));
+      });
+      expect(container.querySelector('[data-edge-id="edge"]')).not.toBeNull();
+      expect(common.onRewire).not.toHaveBeenCalled();
+      act(() => {
+        from.dispatchEvent(pointer("pointerdown", 3));
+        window.dispatchEvent(pointer("pointerup", 3));
+      });
+      expect(common.onDisconnect).not.toHaveBeenCalled();
+      expect(common.onRewire).toHaveBeenCalledExactlyOnceWith("edge", {
+        node: "second",
+        port: 0,
+        dir: "in",
+      });
     } finally {
       if (original) Object.defineProperty(document, "elementFromPoint", original);
       else Reflect.deleteProperty(document, "elementFromPoint");

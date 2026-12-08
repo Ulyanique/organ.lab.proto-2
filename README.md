@@ -68,7 +68,9 @@ manual listening remains necessary.
 
 - **Space** — start / stop. **Ctrl+Z / Ctrl+Shift+Z** — undo / redo. **F** — fit the patch.
 - **Drag from a port to another port** to patch a cable; drag a _connected_ input to
-  detach and move the cable.
+  preview moving the cable. The existing connection stays active until release: drop on
+  empty canvas to disconnect, on a compatible input to move, or cancel to keep it. An
+  incompatible target leaves it unchanged; undo restores a completed move in one step.
 - **Wheel** — zoom around the pointer. **Drag the background** — pan. On touch screens,
   pinch with two fingers on empty canvas to zoom; after lifting a finger, start a new
   drag to pan again.

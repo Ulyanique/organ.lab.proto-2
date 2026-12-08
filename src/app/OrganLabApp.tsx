@@ -236,6 +236,7 @@ export function OrganLabApp() {
             onParams={session.patchParams}
             onRemove={session.removeNode}
             onConnect={session.connectPorts}
+            onRewire={session.rewireEdge}
             onDisconnect={session.disconnectEdge}
             onZoomBy={viewport.zoomBy}
             onFit={() => viewport.fit()}

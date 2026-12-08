@@ -295,6 +295,10 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     (from: PortRef, to: PortRef) => dispatch({ type: "edge/connect", from, to }),
     [dispatch],
   );
+  const rewireEdge = useCallback(
+    (id: string, to: PortRef) => dispatch({ type: "edge/rewire", id, to }),
+    [dispatch],
+  );
   const disconnectEdge = useCallback(
     (id: string) => dispatch({ type: "edge/disconnect", id }),
     [dispatch],
@@ -466,6 +470,7 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     patchParams,
     removeNode,
     connectPorts,
+    rewireEdge,
     disconnectEdge,
     focusPrimary,
     disconnectSelection,

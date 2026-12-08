@@ -112,6 +112,16 @@ export function connect(graph: Graph, a: PortRef, b: PortRef): Graph {
   return { ...graph, edges: [...edges, edge] };
 }
 
+/** Move an existing cable atomically; invalid targets leave the original intact. */
+export function rewire(graph: Graph, edgeId: string, target: PortRef): Graph {
+  const edge = graph.edges.find((candidate) => candidate.id === edgeId);
+  if (!edge || target.dir !== "in") return graph;
+  if (target.node === edge.to && target.port === edge.toPort) return graph;
+  const without = disconnect(graph, edgeId);
+  const next = connect(without, { node: edge.from, port: edge.fromPort, dir: "out" }, target);
+  return next === without ? graph : next;
+}
+
 export function disconnect(graph: Graph, edgeId: string): Graph {
   if (!graph.edges.some((e) => e.id === edgeId)) return graph;
   return { ...graph, edges: graph.edges.filter((e) => e.id !== edgeId) };

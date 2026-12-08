@@ -18,6 +18,7 @@ import {
   patchParams,
   removeNode,
   removeNodes,
+  rewire,
 } from "./mutations";
 
 export type PatchAction =
@@ -30,6 +31,7 @@ export type PatchAction =
   | { type: "node/move"; id: string; x: number; y: number }
   | { type: "node/params"; id: string; patch: Params }
   | { type: "edge/connect"; from: PortRef; to: PortRef }
+  | { type: "edge/rewire"; id: string; to: PortRef }
   | { type: "edge/disconnect"; id: string }
   | { type: "edge/disconnectInput"; node: string; port: number };
 
@@ -53,6 +55,8 @@ export function patchReducer(graph: Graph, action: PatchAction): Graph {
       return patchParams(graph, action.id, action.patch);
     case "edge/connect":
       return connect(graph, action.from, action.to);
+    case "edge/rewire":
+      return rewire(graph, action.id, action.to);
     case "edge/disconnect":
       return disconnect(graph, action.id);
     case "edge/disconnectInput":

@@ -21,6 +21,7 @@ function Harness({ onSelect }: { onSelect: (selection: Selection) => void }) {
       onParams={() => {}}
       onRemove={() => {}}
       onConnect={() => {}}
+      onRewire={() => {}}
       onDisconnect={() => {}}
       onZoomBy={viewport.zoomBy}
       onFit={viewport.fit}

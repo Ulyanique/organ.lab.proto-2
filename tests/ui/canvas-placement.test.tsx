@@ -16,6 +16,7 @@ describe("context menu canvas anchor", () => {
       onParams: vi.fn(),
       onRemove: vi.fn(),
       onConnect: vi.fn(),
+      onRewire: vi.fn(),
       onDisconnect: vi.fn(),
       onZoomBy: vi.fn(),
       onFit: vi.fn(),
