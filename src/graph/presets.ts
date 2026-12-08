@@ -54,7 +54,8 @@ function patch(c: Cfg): Graph {
     type: type as Graph["nodes"][number]["type"],
     x,
     y,
-    params: type === "organ" ? { ...defaultParams("organ"), ...params } : { ...params },
+    params:
+      type === "organ" || type === "melody" ? { ...defaultParams(type), ...params } : { ...params },
   }));
   const edges: Edge[] = [
     buildEdge("clock", 0, "harm", 0),

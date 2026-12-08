@@ -24,10 +24,21 @@ export class MelodyUnit extends Generator {
   private lastStart = 0;
   private queue: QueuedNote[] = [];
   private readonly rng: Rng;
+  private contour: number;
 
   constructor(host: UnitHost, id: string, params: Params, deps: { rng?: Rng } = {}) {
     super(host, id, params);
     this.rng = deps.rng ?? globalRng;
+    this.contour = this.num("contour");
+  }
+
+  protected override onParams(): void {
+    const contour = this.num("contour");
+    if (contour !== this.contour) {
+      // Finish the queued phrase, then create a fresh motif in the new contour.
+      this.steps = [];
+      this.contour = contour;
+    }
   }
 
   override reset(): void {
@@ -128,9 +139,52 @@ export class MelodyUnit extends Generator {
 
   private fresh(target: number): Step[] {
     const count = this.rng.int(3, 7);
+    const selected = Math.round(this.num("contour"));
+    const contour = selected >= 1 && selected <= 3 ? selected : this.rng.int(1, 3);
+    const direction = this.rng.pick([-1, 1]);
+    const peak = this.rng.int(Math.max(1, Math.floor(count / 3)), count - 2);
     const steps: Step[] = [];
     for (let i = 0; i < count; i++) {
-      steps.push({ delta: i === 0 ? 0 : this.stepDelta(), duration: this.duration(target) });
+      let delta = 0;
+      if (i > 0) {
+        if (contour === 1) {
+          // Mostly stepwise, with small turns so phrases do not become scales.
+          delta = this.rng.weighted([
+            [-1, 4],
+            [1, 4],
+            [-2, 1],
+            [2, 1],
+            [0, 0.5],
+          ]);
+        } else if (contour === 2) {
+          // A direction change around an apex creates a recognisable phrase arc.
+          const sign = i <= peak ? direction : -direction;
+          delta =
+            sign *
+            this.rng.weighted([
+              [1, 5],
+              [2, 2],
+              [-1, 0.7],
+              [0, 0.5],
+            ]);
+        } else {
+          // Larger intervals are followed by a step back toward the previous note.
+          const previous = steps[i - 1].delta;
+          delta =
+            Math.abs(previous) >= 3
+              ? -Math.sign(previous) * this.rng.pick([1, 1, 2])
+              : direction *
+                this.rng.weighted([
+                  [3, 3],
+                  [4, 2],
+                  [-3, 3],
+                  [-4, 2],
+                  [1, 2],
+                  [-1, 2],
+                ]);
+        }
+      }
+      steps.push({ delta, duration: this.duration(target) });
     }
     steps[count - 1].duration *= this.rng.pick([1.5, 2, 2]);
     return steps;
@@ -139,11 +193,20 @@ export class MelodyUnit extends Generator {
   private mutate(source: Step[], target: number): Step[] {
     const steps = source.map((step) => ({ ...step }));
     const roll = this.rng.next();
-    if (roll < 0.45) {
+    if (roll < 0.32) {
       steps[this.rng.int(1, steps.length - 1)].delta = this.rng.pick([-2, -1, 1, 2]);
-    } else if (roll < 0.7) {
+    } else if (roll < 0.52) {
       steps[this.rng.int(0, steps.length - 1)].duration = this.duration(target);
-    } else if (roll < 0.85 && steps.length > 3) {
+    } else if (roll < 0.67) {
+      // Inversion preserves the rhythm but mirrors the melodic intervals.
+      for (let i = 1; i < steps.length; i++) steps[i].delta *= -1;
+    } else if (roll < 0.8) {
+      // Reverse the contour and its rhythm while preserving the initial zero delta.
+      return steps.map((_, i) => ({
+        delta: i === 0 ? 0 : -source[source.length - i].delta,
+        duration: source[source.length - 1 - i].duration,
+      }));
+    } else if (roll < 0.9 && steps.length > 3) {
       steps.splice(this.rng.int(1, steps.length - 2), 1);
     } else if (steps.length < 8) {
       steps.splice(this.rng.int(1, steps.length), 0, {
@@ -152,20 +215,6 @@ export class MelodyUnit extends Generator {
       });
     }
     return steps;
-  }
-
-  private stepDelta(): number {
-    return this.rng.weighted<number>([
-      [-1, 0.34],
-      [1, 0.28],
-      [-2, 0.12],
-      [2, 0.1],
-      [0, 0.05],
-      [-3, 0.04],
-      [3, 0.03],
-      [-4, 0.02],
-      [4, 0.02],
-    ]);
   }
 
   /** Pull a note onto the nearest chord tone. */

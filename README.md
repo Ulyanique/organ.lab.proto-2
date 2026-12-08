@@ -231,6 +231,18 @@ samples age out or playback stops. This heuristic does not directly measure
 CPU, audio-thread underruns, or a stalled worker timer, and short spikes may not
 be audible. Listen while adjusting, and increase gradually.
 
+### Melody contours
+
+The **Мелодия** node offers **Контур**: **Разный** chooses a new phrase shape,
+**Плавный** favours scale steps, **Арка** rises and falls (or falls and rises),
+and **Скачки** favours larger intervals followed by a return step. The first and
+last notes still follow the current chord; the other notes stay in the selected
+scale. **Память** reuses and varies motifs, including mirrored and reversed
+contours. Changing the contour takes effect after the current phrase. Older patches
+without this setting use **Разный**. A fixed injected RNG seed reproduces the
+same notes for the same scheduling and context; the app normally uses its
+process-wide random generator rather than exposing a seed control.
+
 ### Visual monitoring
 
 The status bar reports the approximate number of currently scheduled sounding or

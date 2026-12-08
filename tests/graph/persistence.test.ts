@@ -12,6 +12,21 @@ import {
 import { PRESETS, buildDefaultGraph } from "../../src/graph/presets";
 
 describe("parseGraph", () => {
+  it("defaults the contour in older melody patches and preserves an explicitly selected contour", () => {
+    const raw = {
+      nodes: [{ id: "m", type: "melody", x: 0, y: 0, params: { density: 0.4 } }],
+      edges: [],
+    };
+    const old = parseGraph(raw)!;
+    expect(old.nodes[0].params.contour).toBe(0);
+    expect(old.nodes[0].params.density).toBe(0.4);
+    const updated = {
+      ...old,
+      nodes: [{ ...old.nodes[0], params: { ...old.nodes[0].params, contour: 3 } }],
+    };
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.contour).toBe(3);
+  });
+
   it("rejects payloads that are not objects with node/edge arrays", () => {
     expect(parseGraph(null)).toBeNull();
     expect(parseGraph({ nodes: [] })).toBeNull();

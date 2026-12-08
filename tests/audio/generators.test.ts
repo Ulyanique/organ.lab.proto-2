@@ -218,6 +218,91 @@ describe("MelodyUnit", () => {
     expect(times).toEqual([...times].sort((a, b) => a - b));
   });
 
+  const renderMelody = (contour: number, seed: number, chunk: number) => {
+    const melody = new MelodyUnit(
+      fakeHost(),
+      "m",
+      {
+        ...defaultParams("melody"),
+        contour,
+        density: 0.7,
+        memory: 0.7,
+      },
+      { rng: createRng(seed) },
+    );
+    const sink = fakeSink();
+    melody.contextSource = { getContext: () => keyCtx() };
+    melody.sinks.push(sink);
+    for (let beat = 0; beat < 256; beat += chunk) {
+      melody.run(windowOf(beat, Math.min(256, beat + chunk), beat * 0.5));
+    }
+    return sink.notes;
+  };
+
+  it("is reproducible for every contour and independent of scheduler window size", () => {
+    for (const contour of [0, 1, 2, 3]) {
+      const first = renderMelody(contour, 42, 4);
+      expect(first.length).toBeGreaterThan(10);
+      expect(renderMelody(contour, 42, 8)).toEqual(first);
+      expect(renderMelody(contour, 42, 4)).toEqual(first);
+      expect(renderMelody(contour, 43, 4)).not.toEqual(first);
+      for (const [midi, time, duration, velocity] of first) {
+        expect(midi).toBeGreaterThanOrEqual(0);
+        expect(midi).toBeLessThanOrEqual(127);
+        expect(
+          Number.isFinite(time) && Number.isFinite(duration) && Number.isFinite(velocity),
+        ).toBe(true);
+        expect(duration).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("produces distinct contours with the same seed", () => {
+    const smooth = renderMelody(1, 11, 4).map(([midi]) => midi);
+    const arc = renderMelody(2, 11, 4).map(([midi]) => midi);
+    const leaps = renderMelody(3, 11, 4).map(([midi]) => midi);
+    expect(smooth).not.toEqual(arc);
+    expect(smooth).not.toEqual(leaps);
+    expect(arc).not.toEqual(leaps);
+  });
+
+  it("produces more large melodic intervals in leap mode than in smooth mode across seeds", () => {
+    const score = (contour: number) => {
+      let large = 0;
+      let total = 0;
+      for (let seed = 1; seed <= 20; seed++) {
+        const notes = renderMelody(contour, seed, 4);
+        for (let i = 1; i < notes.length; i++) {
+          if (Math.abs(notes[i][0] - notes[i - 1][0]) >= 5) large++;
+          total++;
+        }
+      }
+      return large / total;
+    };
+    expect(score(3)).toBeGreaterThan(score(1));
+  });
+
+  it("switches contour after the currently queued phrase, even with full memory", () => {
+    const melody = new MelodyUnit(
+      fakeHost(),
+      "m",
+      { ...defaultParams("melody"), contour: 1, memory: 1 },
+      { rng: createRng(8) },
+    );
+    const sink = fakeSink();
+    melody.contextSource = { getContext: () => keyCtx() };
+    melody.sinks.push(sink);
+    melody.run(windowOf(0, 1));
+    const internals = melody as unknown as { steps: unknown[]; queue: unknown[] };
+    expect(internals.steps.length).toBeGreaterThan(0);
+    const queued = internals.queue.slice();
+    melody.setParams({ ...defaultParams("melody"), contour: 3, memory: 1 });
+    expect(internals.steps).toHaveLength(0);
+    expect(internals.queue).toEqual(queued);
+    for (let beat = 1; beat < 80; beat += 4) melody.run(windowOf(beat, beat + 4, beat * 0.5));
+    expect(internals.steps.length).toBeGreaterThan(0);
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();

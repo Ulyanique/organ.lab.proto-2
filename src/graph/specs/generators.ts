@@ -41,6 +41,13 @@ export const GENERATOR_SPECS: readonly NodeSpec[] = [
     inputs: [IN_CLOCK, IN_CTX],
     outputs: [{ name: "ноты", type: "note" }],
     params: [
+      {
+        kind: "choice",
+        key: "contour",
+        label: "Контур",
+        options: ["Разный", "Плавный", "Арка", "Скачки"],
+        def: 0,
+      },
       { kind: "slider", key: "density", label: "Плотность", min: 0, max: 1, def: 0.3, pct: true },
       {
         kind: "slider",
