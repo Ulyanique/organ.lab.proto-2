@@ -66,7 +66,8 @@ manual listening remains necessary.
 
 ## Using the instrument
 
-- **Space** — start / stop. **Ctrl+Z / Ctrl+Shift+Z** — undo / redo. **F** — fit the patch.
+- **Space** — start / stop when focus is outside controls; on a focused button it activates
+  that button. **Ctrl+Z / Ctrl+Shift+Z** — undo / redo. **F** — fit the patch.
 - **Drag from a port to another port** to patch a cable; drag a _connected_ input to
   preview moving the cable. The existing connection stays active until release: drop on
   empty canvas to disconnect, on a compatible input to move, or cancel to keep it. An

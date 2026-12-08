@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { usePatchHistory } from "../../src/ui/hooks/usePatchHistory";
 import { useEngineStatus } from "../../src/ui/hooks/useEngineStatus";
 import { useHotkeys } from "../../src/ui/hooks/useHotkeys";
@@ -321,6 +322,53 @@ describe("useHotkeys", () => {
 
     expect(copy.defaultPrevented).toBe(false);
     expect(paste.defaultPrevented).toBe(false);
+  });
+
+  it("lets Space activate a focused button without toggling transport", async () => {
+    const toggle = vi.fn();
+    const click = vi.fn();
+    function Harness() {
+      useHotkeys({ onToggle: toggle });
+      return (
+        <button onClick={click}>
+          <span>Action</span>
+        </button>
+      );
+    }
+    const { getByRole } = render(<Harness />);
+    getByRole("button").focus();
+    await userEvent.keyboard(" ");
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("leaves Space to interactive roles and already handled events", () => {
+    const toggle = vi.fn();
+    renderHook(() => useHotkeys({ onToggle: toggle }));
+    for (const role of ["button", "slider", "menuitem", "checkbox", "tab"]) {
+      const element = document.createElement("div");
+      element.setAttribute("role", role);
+      document.body.append(element);
+      const event = new KeyboardEvent("keydown", {
+        code: "Space",
+        bubbles: true,
+        cancelable: true,
+      });
+      element.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      element.remove();
+    }
+    const handled = new KeyboardEvent("keydown", { code: "Space", cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("does not consume Space when no transport handler is registered", () => {
+    renderHook(() => useHotkeys({}));
+    const event = new KeyboardEvent("keydown", { code: "Space", cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it("ignores auto-repeat and modifier-space", () => {

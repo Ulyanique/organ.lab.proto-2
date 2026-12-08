@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 export interface HotkeyMap {
-  /** Called for Space (play/pause) when focus is not in a text field. */
+  /** Called for Space (play/pause) when focus is outside interactive controls. */
   onToggle?: () => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -37,14 +37,25 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return EDITABLE.has(target.tagName) || target.isContentEditable || editableHost !== null;
 }
 
+/** Space belongs to focused controls, not the transport. */
+function isSpaceControl(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return (
+    target.closest(
+      'button, a[href], summary, [role="button"], [role="slider"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="checkbox"], [role="switch"], [role="radio"], [role="option"], [role="tab"]',
+    ) !== null
+  );
+}
+
 /** Global keyboard shortcuts. All handlers are ignored while typing. */
 export function useHotkeys(handlers: HotkeyMap): void {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target)) return;
+      if (event.defaultPrevented || isTypingTarget(event.target)) return;
       const mod = event.metaKey || event.ctrlKey;
 
-      if (event.code === "Space" && !event.repeat && !mod) {
+      if (event.code === "Space" && !event.repeat && !mod && !event.altKey) {
+        if (isSpaceControl(event.target) || !handlers.onToggle) return;
         event.preventDefault();
         (document.activeElement as HTMLElement | null)?.blur?.();
         handlers.onToggle?.();
