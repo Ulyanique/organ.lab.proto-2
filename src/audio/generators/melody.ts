@@ -10,6 +10,11 @@ interface Step {
   duration: number;
 }
 
+interface Motif {
+  steps: Step[];
+  start: number;
+}
+
 interface QueuedNote {
   degree: number;
   duration: number;
@@ -19,11 +24,11 @@ interface QueuedNote {
 }
 
 const DURATION_CHOICES = [0.5, 1, 1.5, 2, 3, 4] as const;
+const MOTIF_LIMIT = 4;
 
 /** Melodic memory unit: mutates a repeating contour between rests. */
 export class MelodyUnit extends Generator {
-  private steps: Step[] = [];
-  private lastStart = 0;
+  private motifs: Motif[] = [];
   private queue: QueuedNote[] = [];
   private readonly rng: Rng;
   private contour: number;
@@ -41,7 +46,7 @@ export class MelodyUnit extends Generator {
     const rhythm = this.num("rhythm");
     if (contour !== this.contour || rhythm !== this.rhythm) {
       // Finish the queued phrase, then create a fresh motif with the new settings.
-      this.steps = [];
+      this.motifs = [];
       this.contour = contour;
       this.rhythm = rhythm;
     }
@@ -99,10 +104,15 @@ export class MelodyUnit extends Generator {
 
     let steps: Step[];
     let start: number;
-    if (this.steps.length > 0 && this.rng.next() < this.num("memory")) {
-      steps = this.mutate(this.steps, target);
+    if (this.motifs.length > 0 && this.rng.next() < this.num("memory")) {
+      // Recent phrases are favoured, but older motifs can return in a new form.
+      const source =
+        this.motifs.length === 1
+          ? this.motifs[0]
+          : this.rng.weighted(this.motifs.map((motif, index) => [motif, index + 1] as const));
+      steps = this.mutate(source.steps, target);
       start =
-        this.lastStart +
+        source.start +
         this.rng.weighted<number>([
           [0, 4],
           [2, 1.5],
@@ -134,8 +144,8 @@ export class MelodyUnit extends Generator {
       }));
     }
     start = clamp(start, low, high);
-    this.steps = steps;
-    this.lastStart = start;
+    this.motifs.push({ steps, start });
+    if (this.motifs.length > MOTIF_LIMIT) this.motifs.shift();
 
     let current = start;
     let previousRest = false;

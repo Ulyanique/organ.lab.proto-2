@@ -241,8 +241,11 @@ probability of also drawing each sounding interior note to a nearby chord tone
 (default 35%; 0 leaves only the phrase endpoints). Notes remain in the selected
 scale; if the chord has no tone in that scale, the original degree is retained.
 The chord is checked when each note is scheduled, so it can change mid-phrase.
-**Память** reuses and varies motifs, including mirrored and reversed
-contours. **Ритм** selects **Свободный** (varied durations), **Ровный** (even
+**Память** controls how often a motif is reused and varied, including mirrored
+and reversed contours. Up to four recent phrases are held in temporary memory;
+newer ones are favoured but an older one can return. At 0, new motifs are made
+instead. Changing contour or rhythm clears this motif bank while the current phrase finishes;
+it is not stored in the patch. **Ритм** selects **Свободный** (varied durations), **Ровный** (even
 pulses), or **Пунктир** (long-short pairs); each phrase ends with a longer note.
 The **Плотность** control still changes the approximate duration. **Пауза** controls
 the space between phrases; **Паузы внутри** controls the probability of silent steps

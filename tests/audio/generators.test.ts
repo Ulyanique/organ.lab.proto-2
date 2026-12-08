@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createRng } from "../../src/core/random";
+import { createRng, type Rng } from "../../src/core/random";
 import type { MusicCtx, Win } from "../../src/core/music";
 import { buildKeyCtx } from "../../src/core/music";
 import type { NoteReceiver } from "../../src/audio/types";
@@ -293,14 +293,14 @@ describe("MelodyUnit", () => {
     melody.contextSource = { getContext: () => keyCtx() };
     melody.sinks.push(sink);
     melody.run(windowOf(0, 1));
-    const internals = melody as unknown as { steps: unknown[]; queue: unknown[] };
-    expect(internals.steps.length).toBeGreaterThan(0);
+    const internals = melody as unknown as { motifs: unknown[]; queue: unknown[] };
+    expect(internals.motifs.length).toBeGreaterThan(0);
     const queued = internals.queue.slice();
     melody.setParams({ ...defaultParams("melody"), contour: 3, memory: 1 });
-    expect(internals.steps).toHaveLength(0);
+    expect(internals.motifs).toHaveLength(0);
     expect(internals.queue).toEqual(queued);
     for (let beat = 1; beat < 80; beat += 4) melody.run(windowOf(beat, beat + 4, beat * 0.5));
-    expect(internals.steps.length).toBeGreaterThan(0);
+    expect(internals.motifs.length).toBeGreaterThan(0);
   });
 
   it("gives even and dotted phrases distinct, bounded rhythmic patterns", () => {
@@ -313,7 +313,9 @@ describe("MelodyUnit", () => {
       );
       melody.contextSource = { getContext: () => keyCtx() };
       melody.run(windowOf(0, 0.01));
-      const steps = (melody as unknown as { steps: { duration: number }[] }).steps;
+      const steps = (
+        melody as unknown as { motifs: { steps: { duration: number }[] }[] }
+      ).motifs.at(-1)!.steps;
       expect(steps.length).toBeGreaterThanOrEqual(3);
       const durations = steps.map((step) => step.duration);
       if (rhythm === 1) {
@@ -353,11 +355,11 @@ describe("MelodyUnit", () => {
     );
     melody.contextSource = { getContext: () => keyCtx() };
     melody.run(windowOf(0, 0.01));
-    const state = melody as unknown as { queue: unknown[]; steps: unknown[] };
+    const state = melody as unknown as { queue: unknown[]; motifs: unknown[] };
     const queued = state.queue.slice();
     melody.setParams({ ...defaultParams("melody"), memory: 1, rhythm: 2 });
     expect(state.queue).toEqual(queued);
-    expect(state.steps).toHaveLength(0);
+    expect(state.motifs).toHaveLength(0);
   });
 
   it("adds internal rests without silencing anchors or consecutive steps", () => {
@@ -375,7 +377,7 @@ describe("MelodyUnit", () => {
         melody.run(windowOf(0, 0.01));
         const state = melody as unknown as {
           queue: { rest: boolean; anchor: boolean; duration: number }[];
-          steps: { duration: number }[];
+          motifs: { steps: { duration: number }[] }[];
         };
         const queue = state.queue.slice();
         expect(sink.notes).toHaveLength(1);
@@ -383,7 +385,7 @@ describe("MelodyUnit", () => {
         expect(queue.at(-1)?.rest).toBe(false);
         expect(queue.every((note, i) => !note.rest || i === 0 || !queue[i - 1].rest)).toBe(true);
         expect(queue.some((note) => note.rest)).toBe(phraseGaps === 1);
-        const phraseEnd = state.steps.reduce((sum, step) => sum + step.duration, 0);
+        const phraseEnd = state.motifs.at(-1)!.steps.reduce((sum, step) => sum + step.duration, 0);
         melody.run(windowOf(0.01, phraseEnd, 0.005));
         expect(sink.notes).toHaveLength(1 + queue.filter((note) => !note.rest).length);
         expect(sink.notes.at(-1)![1]).toBeLessThan(phraseEnd * 0.5);
@@ -475,6 +477,76 @@ describe("MelodyUnit", () => {
       ).toBe(true);
       expect(queue.at(-1)?.harmonic).toBe(true);
     }
+  });
+
+  it("can reuse and transform an older motif instead of only the latest phrase", () => {
+    let motifSelections = 0;
+    const rng: Rng = {
+      next: () => 0.6,
+      range: (min, max) => (min + max) / 2,
+      int: (min) => min,
+      pick: (items) => items[0],
+      weighted<T>(items: readonly (readonly [T, number])[]): T {
+        if (typeof items[0][0] === "object") {
+          motifSelections++;
+          return items[0][0]; // Select the older of the two motifs.
+        }
+        return items.find(([value]) => value === 0)?.[0] ?? items[0][0];
+      },
+    };
+    const melody = new MelodyUnit(
+      fakeHost(),
+      "m",
+      {
+        ...defaultParams("melody"),
+        memory: 1,
+        octave: 4,
+        range: 16,
+        evolve: 0,
+        phraseGaps: 0,
+        chordTones: 0,
+      },
+      { rng },
+    );
+    const state = melody as unknown as {
+      motifs: { start: number; steps: { delta: number; duration: number }[] }[];
+      compose: (beat: number) => void;
+    };
+    state.motifs = [
+      {
+        start: 25,
+        steps: [
+          { delta: 0, duration: 1 },
+          { delta: 2, duration: 1 },
+          { delta: 1, duration: 2 },
+        ],
+      },
+      {
+        start: 34,
+        steps: [
+          { delta: 0, duration: 1 },
+          { delta: -1, duration: 1 },
+          { delta: -2, duration: 2 },
+        ],
+      },
+    ];
+    state.compose(0);
+    expect(motifSelections).toBe(1);
+    expect(state.motifs.at(-1)?.start).toBe(25);
+    expect(state.motifs.at(-1)?.steps.map((step) => step.delta)).toEqual([0, -2, -1]);
+  });
+
+  it("limits motif memory and clears incompatible motifs when the contour changes", () => {
+    const params = { ...defaultParams("melody"), memory: 1 };
+    const melody = new MelodyUnit(fakeHost(), "m", params, { rng: createRng(26) });
+    melody.contextSource = { getContext: () => keyCtx() };
+    for (let beat = 0; beat < 240; beat += 4) melody.run(windowOf(beat, beat + 4, beat * 0.5));
+    const state = melody as unknown as { motifs: unknown[]; queue: unknown[] };
+    expect(state.motifs).toHaveLength(4);
+    const queue = state.queue.slice();
+    melody.setParams({ ...params, contour: 3 });
+    expect(state.motifs).toHaveLength(0);
+    expect(state.queue).toEqual(queue);
   });
 
   it("does nothing without an upstream context", () => {
