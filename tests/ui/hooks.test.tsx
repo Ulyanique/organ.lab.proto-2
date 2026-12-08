@@ -45,6 +45,97 @@ describe("usePatchHistory", () => {
     expect(result.current.canUndo).toBe(false);
   });
 
+  it("restores undo and redo when a grouped move returns to its starting position", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    act(() => result.current.dispatch({ type: "node/remove", id: "out" }));
+    act(() => result.current.undo());
+    const start = result.current.graph.nodes.find((node) => node.id === "clock")!;
+    const token = Symbol("drag");
+    act(() =>
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x + 24, y: start.y },
+        token,
+      ),
+    );
+    expect(result.current.canRedo).toBe(false);
+    act(() =>
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x, y: start.y },
+        token,
+      ),
+    );
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.redo());
+    expect(result.current.graph.nodes.some((node) => node.id === "out")).toBe(false);
+  });
+
+  it("continues a gesture after returning to its start without losing its baseline", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    const start = initial.nodes.find((node) => node.id === "clock")!;
+    const token = Symbol("drag");
+    act(() => {
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x + 24, y: start.y },
+        token,
+      );
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x, y: start.y },
+        token,
+      );
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x + 48, y: start.y },
+        token,
+      );
+    });
+    expect(result.current.graph.nodes.find((node) => node.id === "clock")?.x).toBe(start.x + 48);
+    act(() => result.current.undo());
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("recognizes restored array-valued parameters in a grouped gesture", () => {
+    const initial = buildDefaultGraph();
+    const organ = initial.nodes.find((node) => node.type === "organ")!;
+    const bars = organ.params.bars as number[];
+    const { result } = renderHook(() => usePatchHistory(initial));
+    const token = Symbol("drawbar");
+    act(() => {
+      result.current.dispatchGrouped(
+        { type: "node/params", id: organ.id, patch: { bars: [0, ...bars.slice(1)] } },
+        token,
+      );
+      result.current.dispatchGrouped(
+        { type: "node/params", id: organ.id, patch: { bars: [...bars] } },
+        token,
+      );
+    });
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("does not discard older history at the limit when a gesture returns to start", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    act(() => {
+      for (let x = 1; x <= 100; x++)
+        result.current.dispatch({ type: "node/move", id: "clock", x, y: 0 });
+    });
+    const token = Symbol("drag");
+    act(() => {
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 120, y: 0 }, token);
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 100, y: 0 }, token);
+    });
+    act(() => {
+      for (let i = 0; i < 100; i++) result.current.undo();
+    });
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
   it("does not record transient actions", () => {
     const { result } = renderHook(() => usePatchHistory(buildDefaultGraph()));
     act(() => result.current.applyTransient({ type: "node/move", id: "clock", x: 1, y: 1 }));

@@ -9,7 +9,12 @@ interface HistoryState {
   past: Graph[];
   present: Graph;
   future: Graph[];
-  group: symbol | null;
+  group: {
+    token: symbol;
+    past: Graph[];
+    present: Graph;
+    future: Graph[];
+  } | null;
 }
 
 type HistoryAction =
@@ -17,19 +22,76 @@ type HistoryAction =
   | { type: "undo" }
   | { type: "redo" };
 
+/** Compare graph values so returning a grouped gesture to its start is a no-op. */
+function sameGraph(a: Graph, b: Graph): boolean {
+  if (a === b) return true;
+  if (a.nodes.length !== b.nodes.length || a.edges.length !== b.edges.length) return false;
+  const nodesEqual = a.nodes.every((node, index) => {
+    const other = b.nodes[index];
+    if (node === other) return true;
+    if (
+      node.id !== other.id ||
+      node.type !== other.type ||
+      node.x !== other.x ||
+      node.y !== other.y
+    )
+      return false;
+    const keys = Object.keys(node.params);
+    if (keys.length !== Object.keys(other.params).length) return false;
+    return keys.every((key) => {
+      if (!Object.hasOwn(other.params, key)) return false;
+      const left = node.params[key];
+      const right = other.params[key];
+      if (Array.isArray(left) && Array.isArray(right)) {
+        return left.length === right.length && left.every((value, i) => Object.is(value, right[i]));
+      }
+      return Object.is(left, right);
+    });
+  });
+  if (!nodesEqual) return false;
+  return a.edges.every((edge, index) => {
+    const other = b.edges[index];
+    return (
+      edge === other ||
+      (edge.id === other.id &&
+        edge.from === other.from &&
+        edge.fromPort === other.fromPort &&
+        edge.to === other.to &&
+        edge.toPort === other.toPort)
+    );
+  });
+}
+
 function historyReducer(state: HistoryState, action: HistoryAction): HistoryState {
   switch (action.type) {
     case "do": {
       const next = patchReducer(state.present, action.action);
       if (next === state.present) return state;
+      if (action.record && action.group) {
+        const group =
+          state.group?.token === action.group
+            ? state.group
+            : {
+                token: action.group,
+                past: state.past,
+                present: state.present,
+                future: state.future,
+              };
+        if (sameGraph(next, group.present)) {
+          return { past: group.past, present: group.present, future: group.future, group };
+        }
+        return {
+          past: [...group.past, group.present].slice(-LIMIT),
+          present: next,
+          future: [],
+          group,
+        };
+      }
       return {
-        past:
-          action.record && (!action.group || action.group !== state.group)
-            ? [...state.past, state.present].slice(-LIMIT)
-            : state.past,
+        past: action.record ? [...state.past, state.present].slice(-LIMIT) : state.past,
         present: next,
         future: [],
-        group: action.record ? (action.group ?? null) : null,
+        group: null,
       };
     }
     case "undo": {

@@ -86,6 +86,25 @@ describe("canvas drag history", () => {
     });
   }
 
+  it("does not add an undo step when a drag returns to its starting position", () => {
+    let history!: PatchHistory;
+    const { container } = render(
+      <Harness
+        ready={(value) => {
+          history = value;
+        }}
+      />,
+    );
+    const header = container.querySelector('[data-node-id="first"] > div')!;
+    dispatch(header, "pointerdown", 0);
+    dispatch(window, "pointermove", 24);
+    expect(history.canUndo).toBe(true);
+    dispatch(window, "pointermove", 0);
+    dispatch(window, "pointerup", 0);
+    expect(history.graph).toBe(initial);
+    expect(history.canUndo).toBe(false);
+  });
+
   it("keeps separate drags as separate steps, including a cancelled drag", () => {
     let history!: PatchHistory;
     const { container } = render(

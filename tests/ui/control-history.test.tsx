@@ -97,6 +97,25 @@ describe("control gesture history", () => {
     expect(history.graph.nodes[0].params.polyphony).toBe(19);
   });
 
+  it("does not add an undo step if the slider returns to its original value", () => {
+    let history!: PatchHistory;
+    const { getByRole } = render(
+      <Harness
+        ready={(value) => {
+          history = value;
+        }}
+      />,
+    );
+    const slider = getByRole("slider", { name: "Голоса органа" });
+    prepare(slider);
+    pointer(slider, "pointerdown", 1, 80, 0);
+    expect(history.canUndo).toBe(true);
+    pointer(slider, "pointermove", 1, 30.43, 0);
+    pointer(slider, "pointerup", 1, 30.43, 0);
+    expect(history.graph).toBe(initial);
+    expect(history.canUndo).toBe(false);
+  });
+
   it("releases a gesture outside the control and keeps keyboard edits separate", () => {
     let history!: PatchHistory;
     const { getByRole } = render(
