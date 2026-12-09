@@ -1,25 +1,31 @@
 import { clamp } from "../../../core/math";
 import { FOOTAGES } from "../../../graph/spec";
-import { capturePointer, hasPointerCapture } from "../../lib/pointer";
+import { capturePointer } from "../../lib/pointer";
+import { useControlGesture } from "../../hooks/useControlGesture";
+import { useLatest } from "../../hooks/useLatest";
 
 interface DrawbarsProps {
   value: readonly number[];
-  onChange: (value: number[]) => void;
+  onChange: (value: number[], group?: symbol) => void;
 }
 
 const MAX_LEVEL = 8;
 
 /** Hammond-style drawbar bank: drag vertically to set each harmonic's level. */
 export function Drawbars({ value, onChange }: DrawbarsProps) {
-  const setAt = (index: number, clientY: number, element: HTMLElement) => {
+  const { begin, end } = useControlGesture();
+  const setAt = (index: number, clientY: number, element: HTMLElement, group: symbol) => {
     const rect = element.getBoundingClientRect();
+    if (rect.height <= 0) return;
     const normalised = clamp(1 - (clientY - rect.top) / rect.height, 0, 1);
     const level = Math.round(normalised * MAX_LEVEL);
     if (level === value[index]) return;
     const next = [...value];
     next[index] = level;
-    onChange(next);
+    onChange(next, group);
   };
+
+  const setAtRef = useLatest(setAt);
 
   return (
     <div
@@ -36,23 +42,53 @@ export function Drawbars({ value, onChange }: DrawbarsProps) {
             aria-valuemin={0}
             aria-valuemax={MAX_LEVEL}
             aria-valuenow={level}
+            aria-orientation="vertical"
             className="relative h-[62px] w-[19px] cursor-ns-resize touch-none border border-[#2b2b32] hover:border-[#55555e] focus-visible:border-white"
             onPointerDown={(event) => {
               event.stopPropagation();
-              capturePointer(event.currentTarget, event.pointerId);
-              setAt(index, event.clientY, event.currentTarget);
+              const element = event.currentTarget;
+              const group = begin(event.pointerId, (move, token) =>
+                setAtRef.current(index, move.clientY, element, token),
+              );
+              if (!group) return;
+              capturePointer(element, event.pointerId);
+              setAt(index, event.clientY, element, group);
             }}
-            onPointerMove={(event) => {
-              if (hasPointerCapture(event.currentTarget, event.pointerId)) {
-                setAt(index, event.clientY, event.currentTarget);
-              }
+            onPointerUp={(event) => {
+              end(event.pointerId);
+            }}
+            onPointerCancel={(event) => {
+              end(event.pointerId);
+            }}
+            onLostPointerCapture={(event) => {
+              end(event.pointerId);
             }}
             onKeyDown={(event) => {
-              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              if (event.ctrlKey || event.metaKey || event.altKey) return;
+              let nextLevel: number;
+              switch (event.key) {
+                case "Home":
+                  nextLevel = 0;
+                  break;
+                case "End":
+                  nextLevel = MAX_LEVEL;
+                  break;
+                case "ArrowUp":
+                case "ArrowRight":
+                  nextLevel = clamp(level + 1, 0, MAX_LEVEL);
+                  break;
+                case "ArrowDown":
+                case "ArrowLeft":
+                  nextLevel = clamp(level - 1, 0, MAX_LEVEL);
+                  break;
+                default:
+                  return;
+              }
               event.preventDefault();
-              const delta = event.key === "ArrowUp" ? 1 : -1;
+              event.stopPropagation();
+              if (nextLevel === level) return;
               const next = [...value];
-              next[index] = clamp(level + delta, 0, MAX_LEVEL);
+              next[index] = nextLevel;
               onChange(next);
             }}
           >

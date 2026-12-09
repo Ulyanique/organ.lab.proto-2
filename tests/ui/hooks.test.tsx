@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { usePatchHistory } from "../../src/ui/hooks/usePatchHistory";
 import { useEngineStatus } from "../../src/ui/hooks/useEngineStatus";
 import { useHotkeys } from "../../src/ui/hooks/useHotkeys";
@@ -24,6 +25,116 @@ describe("usePatchHistory", () => {
 
     act(() => result.current.redo());
     expect(result.current.graph.nodes.some((n) => n.id === "out")).toBe(false);
+  });
+
+  it("coalesces only consecutive actions with the same gesture token", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    const first = Symbol("first drag");
+    act(() => {
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 10, y: 10 }, first);
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 20, y: 20 }, first);
+      result.current.dispatch({ type: "node/params", id: "clock", patch: { bpm: 90 } });
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 30, y: 30 }, first);
+    });
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.find((node) => node.id === "clock")?.x).toBe(20);
+    act(() => result.current.undo());
+    expect(result.current.graph.nodes.find((node) => node.id === "clock")?.params.bpm).not.toBe(90);
+    act(() => result.current.undo());
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("restores undo and redo when a grouped move returns to its starting position", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    act(() => result.current.dispatch({ type: "node/remove", id: "out" }));
+    act(() => result.current.undo());
+    const start = result.current.graph.nodes.find((node) => node.id === "clock")!;
+    const token = Symbol("drag");
+    act(() =>
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x + 24, y: start.y },
+        token,
+      ),
+    );
+    expect(result.current.canRedo).toBe(false);
+    act(() =>
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x, y: start.y },
+        token,
+      ),
+    );
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.redo());
+    expect(result.current.graph.nodes.some((node) => node.id === "out")).toBe(false);
+  });
+
+  it("continues a gesture after returning to its start without losing its baseline", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    const start = initial.nodes.find((node) => node.id === "clock")!;
+    const token = Symbol("drag");
+    act(() => {
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x + 24, y: start.y },
+        token,
+      );
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x, y: start.y },
+        token,
+      );
+      result.current.dispatchGrouped(
+        { type: "node/move", id: "clock", x: start.x + 48, y: start.y },
+        token,
+      );
+    });
+    expect(result.current.graph.nodes.find((node) => node.id === "clock")?.x).toBe(start.x + 48);
+    act(() => result.current.undo());
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("recognizes restored array-valued parameters in a grouped gesture", () => {
+    const initial = buildDefaultGraph();
+    const organ = initial.nodes.find((node) => node.type === "organ")!;
+    const bars = organ.params.bars as number[];
+    const { result } = renderHook(() => usePatchHistory(initial));
+    const token = Symbol("drawbar");
+    act(() => {
+      result.current.dispatchGrouped(
+        { type: "node/params", id: organ.id, patch: { bars: [0, ...bars.slice(1)] } },
+        token,
+      );
+      result.current.dispatchGrouped(
+        { type: "node/params", id: organ.id, patch: { bars: [...bars] } },
+        token,
+      );
+    });
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
+  });
+
+  it("does not discard older history at the limit when a gesture returns to start", () => {
+    const initial = buildDefaultGraph();
+    const { result } = renderHook(() => usePatchHistory(initial));
+    act(() => {
+      for (let x = 1; x <= 100; x++)
+        result.current.dispatch({ type: "node/move", id: "clock", x, y: 0 });
+    });
+    const token = Symbol("drag");
+    act(() => {
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 120, y: 0 }, token);
+      result.current.dispatchGrouped({ type: "node/move", id: "clock", x: 100, y: 0 }, token);
+    });
+    act(() => {
+      for (let i = 0; i < 100; i++) result.current.undo();
+    });
+    expect(result.current.graph).toBe(initial);
+    expect(result.current.canUndo).toBe(false);
   });
 
   it("does not record transient actions", () => {
@@ -74,7 +185,15 @@ describe("usePatchHistory", () => {
 describe("useEngineStatus", () => {
   it("polls the engine and floors elapsed time", () => {
     vi.useFakeTimers();
-    const status: EngineStatus = { running: true, elapsed: 12.9, key: "D", chord: "Dm", voices: 1 };
+    const status: EngineStatus = {
+      running: true,
+      elapsed: 12.9,
+      key: "D",
+      chord: "Dm",
+      voices: 1,
+      schedulerDelayMs: null,
+      schedulerWarning: false,
+    };
     const source = { running: true, status: () => ({ ...status }) };
     const { result } = renderHook(() => useEngineStatus(source, 100));
     act(() => {
@@ -85,11 +204,47 @@ describe("useEngineStatus", () => {
     vi.useRealTimers();
   });
 
+  it("updates when the warning changes even if the maximum delay is unchanged", () => {
+    vi.useFakeTimers();
+    let warning = false;
+    const source = {
+      running: true,
+      status: (): EngineStatus => ({
+        running: true,
+        elapsed: 1,
+        key: "D",
+        chord: "Dm",
+        voices: 1,
+        schedulerDelayMs: 150,
+        schedulerWarning: warning,
+      }),
+    };
+    const { result } = renderHook(() => useEngineStatus(source, 100));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.schedulerWarning).toBe(false);
+    warning = true;
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.schedulerWarning).toBe(true);
+    vi.useRealTimers();
+  });
+
   it("keeps the previous object when nothing changed", () => {
     vi.useFakeTimers();
     const source = {
       running: false,
-      status: () => ({ running: false, elapsed: 0, key: "—", chord: "—", voices: 0 }),
+      status: () => ({
+        running: false,
+        elapsed: 0,
+        key: "—",
+        chord: "—",
+        voices: 0,
+        schedulerDelayMs: null,
+        schedulerWarning: false,
+      }),
     };
     const { result } = renderHook(() => useEngineStatus(source, 100));
     const first = result.current;
@@ -167,6 +322,112 @@ describe("useHotkeys", () => {
 
     expect(copy.defaultPrevented).toBe(false);
     expect(paste.defaultPrevented).toBe(false);
+  });
+
+  it("lets Space activate a focused button without toggling transport", async () => {
+    const toggle = vi.fn();
+    const click = vi.fn();
+    function Harness() {
+      useHotkeys({ onToggle: toggle });
+      return (
+        <button onClick={click}>
+          <span>Action</span>
+        </button>
+      );
+    }
+    const { getByRole } = render(<Harness />);
+    getByRole("button").focus();
+    await userEvent.keyboard(" ");
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("leaves Space to interactive roles and already handled events", () => {
+    const toggle = vi.fn();
+    renderHook(() => useHotkeys({ onToggle: toggle }));
+    for (const role of ["button", "slider", "menuitem", "checkbox", "tab"]) {
+      const element = document.createElement("div");
+      element.setAttribute("role", role);
+      document.body.append(element);
+      const event = new KeyboardEvent("keydown", {
+        code: "Space",
+        bubbles: true,
+        cancelable: true,
+      });
+      element.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      element.remove();
+    }
+    const handled = new KeyboardEvent("keydown", { code: "Space", cancelable: true });
+    handled.preventDefault();
+    window.dispatchEvent(handled);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("does not send shortcuts to the canvas while a modal dialog is open", () => {
+    const handlers = {
+      onDelete: vi.fn(),
+      onNudge: vi.fn(),
+      onToggle: vi.fn(),
+      onUndo: vi.fn(),
+      onPaste: vi.fn(),
+    };
+    renderHook(() => useHotkeys(handlers));
+    const dialog = document.createElement("section");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const button = document.createElement("button");
+    dialog.append(button);
+    document.body.append(dialog);
+    try {
+      for (const init of [
+        { key: "Delete" },
+        { key: "ArrowRight" },
+        { code: "Space" },
+        { key: "z", ctrlKey: true },
+        { key: "v", ctrlKey: true },
+      ]) {
+        const event = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+        button.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      fire({ key: "Delete" });
+      expect(handlers.onDelete).not.toHaveBeenCalled();
+      expect(handlers.onNudge).not.toHaveBeenCalled();
+      expect(handlers.onToggle).not.toHaveBeenCalled();
+      expect(handlers.onUndo).not.toHaveBeenCalled();
+      expect(handlers.onPaste).not.toHaveBeenCalled();
+    } finally {
+      dialog.remove();
+    }
+    fire({ key: "Delete" });
+    expect(handlers.onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores shortcuts inside nonmodal panels and context menus, but not outside them", () => {
+    const remove = vi.fn();
+    renderHook(() => useHotkeys({ onDelete: remove }));
+    for (const kind of ["dialog", "menu"]) {
+      const panel = document.createElement("div");
+      if (kind === "dialog") panel.setAttribute("role", "dialog");
+      else panel.setAttribute("data-context-menu", "");
+      const child = document.createElement("button");
+      panel.append(child);
+      document.body.append(panel);
+      const previousCalls = remove.mock.calls.length;
+      fireEvent.keyDown(child, { key: "Delete" });
+      expect(remove).toHaveBeenCalledTimes(previousCalls);
+      fire({ key: "Delete" });
+      panel.remove();
+    }
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not consume Space when no transport handler is registered", () => {
+    renderHook(() => useHotkeys({}));
+    const event = new KeyboardEvent("keydown", { code: "Space", cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it("ignores auto-repeat and modifier-space", () => {

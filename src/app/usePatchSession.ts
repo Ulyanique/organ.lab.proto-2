@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../audio/engine";
+import { playTestTone, playToneInContext } from "../audio/diagnostic";
 import type { NodeType } from "../core/schema";
-import type { Params } from "../graph/spec";
+import { SPECS, nodeHeight, type Params } from "../graph/spec";
 import { PRESETS, buildDefaultGraph } from "../graph/presets";
 import { loadFromStorage } from "../graph/persistence";
 import { takeLinkFromLocation } from "./patchTransfer";
@@ -16,7 +17,7 @@ import type { ImportOutcome } from "../graph/interchange";
 import type { Graph, PortRef } from "../graph/types";
 import { useAutosave } from "../ui/hooks/useAutosave";
 import { EMPTY_SELECTION, prune, type Selection } from "../ui/lib/selection";
-import { snapPoint } from "../ui/lib/viewport";
+import { placeContextNode, snapPoint } from "../ui/lib/viewport";
 import {
   findSlot,
   readLibrary,
@@ -41,8 +42,13 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   // A share link wins over the autosaved patch: it is an explicit user action.
   const initial = useMemo(() => {
     const shared = takeLinkFromLocation();
-    if (shared?.ok) return { graph: shared.graph, fromLink: true };
-    return { graph: loadFromStorage(window.localStorage, buildDefaultGraph), fromLink: false };
+    if (shared?.ok) return { graph: shared.graph, isDefault: false };
+    let isDefault = false;
+    const graph = loadFromStorage(window.localStorage, () => {
+      isDefault = true;
+      return buildDefaultGraph();
+    });
+    return { graph, isDefault };
   }, []);
   const initialGraph = initial.graph;
 
@@ -50,10 +56,11 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   const { graph, dispatch } = history;
   const viewport = useViewport(containerRef, graph.nodes);
   const [activePreset, setActivePreset] = useState<string | null>(
-    initial.fromLink ? null : (PRESETS.find((p) => p.id === "crypt")?.id ?? null),
+    initial.isDefault ? (PRESETS.find((p) => p.id === "crypt")?.id ?? null) : null,
   );
   const [running, setRunning] = useState(false);
   const [saved, setSaved] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
   const hasMounted = useRef(false);
 
   const status = useEngineStatus(engine);
@@ -85,8 +92,49 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   }, [graph.nodes, viewport]);
 
   const toggleTransport = useCallback(async () => {
-    const nowRunning = await engine.toggle();
-    setRunning(nowRunning);
+    try {
+      const nowRunning = await engine.toggle();
+      setRunning(nowRunning);
+    } catch (error) {
+      console.error("[audio] failed to start", error);
+      setRunning(engine.running);
+      setNotice("Не удалось запустить звук. Проверьте настройки браузера и консоль.");
+    }
+  }, []);
+
+  const inspectAudio = useCallback(() => {
+    const result = engine.outputDiagnostics();
+    if (!result || !engine.running) {
+      setNotice("Сначала запустите инструмент, затем нажмите «Диагностика».");
+      return;
+    }
+    setNotice(
+      `Аудио: ${result.state} · усиление ${result.gain.toFixed(2)} · вход ${result.input.toFixed(4)} · выход ${result.output.toFixed(4)}`,
+    );
+  }, []);
+
+  const testAudio = useCallback(async () => {
+    try {
+      await playTestTone();
+      setNotice("Тестовый сигнал: слышен ли короткий тон?");
+    } catch (error) {
+      console.error("[audio] test tone failed", error);
+      setNotice("Не удалось запустить тест звука. Проверьте консоль браузера.");
+    }
+  }, []);
+
+  const testEngineAudio = useCallback(async () => {
+    if (!engine.context || !engine.running) {
+      setNotice("Сначала запустите инструмент, затем проверьте его звук.");
+      return;
+    }
+    try {
+      await playToneInContext(engine.context);
+      setNotice("Проверка движка: слышен ли короткий тон?");
+    } catch (error) {
+      console.error("[audio] engine tone failed", error);
+      setNotice("Не удалось проверить звук движка. Проверьте консоль браузера.");
+    }
   }, []);
 
   const selectPreset = useCallback(
@@ -102,14 +150,24 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   );
 
   const addNode = useCallback(
-    (type: NodeType) => {
+    (type: NodeType, world?: { x: number; y: number }) => {
       const { width, height } = viewport.size();
       const center = {
         x: (width / 2 - viewport.view.x) / viewport.view.z,
         y: (height / 2 - viewport.view.y) / viewport.view.z,
       };
       const jitter = (graph.nodes.length % 5) * 18;
-      const placed = snapPoint({ x: center.x - 100 + jitter, y: center.y - 80 + jitter });
+      const placed = world
+        ? placeContextNode(
+            viewport.view,
+            world,
+            { width, height },
+            {
+              width: SPECS[type].width,
+              height: nodeHeight(SPECS[type]),
+            },
+          )
+        : snapPoint({ x: center.x - 100 + jitter, y: center.y - 80 + jitter });
       dispatch({ type: "node/addAt", nodeType: type, x: placed.x, y: placed.y });
       setActivePreset(null);
     },
@@ -117,13 +175,14 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   );
 
   const moveNode = useCallback(
-    (id: string, x: number, y: number) => dispatch({ type: "node/move", id, x, y }),
-    [dispatch],
+    (id: string, x: number, y: number, group: symbol) =>
+      history.dispatchGrouped({ type: "node/move", id, x, y }, group),
+    [history.dispatchGrouped],
   );
   const moveNodes = useCallback(
-    (moves: readonly { id: string; x: number; y: number }[]) =>
-      dispatch({ type: "node/moveMany", moves }),
-    [dispatch],
+    (moves: readonly { id: string; x: number; y: number }[], group: symbol) =>
+      history.dispatchGrouped({ type: "node/moveMany", moves }, group),
+    [history.dispatchGrouped],
   );
 
   /** Nudge the whole selection by a world-space delta (arrow keys). */
@@ -223,8 +282,12 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [graph.nodes],
   );
   const patchParams = useCallback(
-    (id: string, patch: Params) => dispatch({ type: "node/params", id, patch }),
-    [dispatch],
+    (id: string, patch: Params, group?: symbol) => {
+      const action = { type: "node/params" as const, id, patch };
+      if (group) history.dispatchGrouped(action, group);
+      else dispatch(action);
+    },
+    [dispatch, history.dispatchGrouped],
   );
   const removeNode = useCallback(
     (id: string) => {
@@ -235,6 +298,10 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
   );
   const connectPorts = useCallback(
     (from: PortRef, to: PortRef) => dispatch({ type: "edge/connect", from, to }),
+    [dispatch],
+  );
+  const rewireEdge = useCallback(
+    (id: string, to: PortRef) => dispatch({ type: "edge/rewire", id, to }),
     [dispatch],
   );
   const disconnectEdge = useCallback(
@@ -357,11 +424,13 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     [commitLibrary, library],
   );
 
-  const [notice, setNotice] = useState<string | null>(null);
   const flashNotice = useCallback((message: string) => setNotice(message), []);
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 4000);
+    const timer = window.setTimeout(
+      () => setNotice(null),
+      notice.startsWith("Аудио:") ? 30000 : 4000,
+    );
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -397,12 +466,16 @@ export function usePatchSession(containerRef: React.RefObject<HTMLDivElement | n
     saved,
     activePreset,
     toggleTransport,
+    testAudio,
+    inspectAudio,
+    testEngineAudio,
     selectPreset,
     addNode,
     moveNode,
     patchParams,
     removeNode,
     connectPorts,
+    rewireEdge,
     disconnectEdge,
     focusPrimary,
     disconnectSelection,

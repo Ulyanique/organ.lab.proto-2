@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import type { Graph, NodeData, PortRef, View } from "../../graph/types";
 import { boxFromDrag, has, idsInBox, shiftClick, type Selection } from "../lib/selection";
 import { cablePath, screenToWorld, snapPoint } from "../lib/viewport";
 import { layout, portDash } from "../tokens";
+import { useLatest } from "../hooks/useLatest";
 import { Cable } from "./Cable";
 import { ContextMenu } from "./ContextMenu";
 import { Minimap } from "./Minimap";
@@ -24,29 +26,33 @@ export interface PatchCanvasProps {
   view: View;
   containerRef: RefObject<HTMLDivElement | null>;
   onViewChange: (view: View) => void;
-  onMove: (id: string, x: number, y: number) => void;
-  onParams: (id: string, patch: Params) => void;
+  onMove: (id: string, x: number, y: number, group: symbol) => void;
+  onParams: (id: string, patch: Params, group?: symbol) => void;
   onRemove: (id: string) => void;
   onConnect: (from: PortRef, to: PortRef) => void;
+  onRewire: (id: string, to: PortRef) => void;
   onDisconnect: (edgeId: string) => void;
   onZoomBy: (factor: number) => void;
   onFit: () => void;
   selection: Selection;
   onSelect: (selection: Selection) => void;
   /** Move several nodes in one undoable step. */
-  onMoveMany: (moves: readonly { id: string; x: number; y: number }[]) => void;
+  onMoveMany: (moves: readonly { id: string; x: number; y: number }[], group: symbol) => void;
   /** Container size in screen pixels (needed by the minimap). */
   size: { width: number; height: number };
   /** Recentre the camera on a world-space point. */
   onNavigate: (center: { x: number; y: number }) => void;
   /** Runs an action id chosen in the context menu (shared with the palette). */
-  onCommand?: (id: string) => void;
+  onCommand?: (id: string, world?: { x: number; y: number }) => void;
   /** Availability flags for menu items. */
   menuFlags?: {
     hasClipboard: boolean;
     canUndo: boolean;
     canRedo: boolean;
   };
+  /** Lets the viewport cancel a one-pointer pan before a pinch begins. */
+  pinchStartRef?: RefObject<(() => void) | null>;
+  pinchingRef?: RefObject<boolean>;
   /** Pointer kind, for hit-target sizing in the menu. */
   pointer?: "fine" | "coarse";
 }
@@ -54,6 +60,7 @@ export interface PatchCanvasProps {
 interface WireDrag {
   from: PortRef;
   type: PortType;
+  edgeId?: string;
   x: number;
   y: number;
 }
@@ -79,6 +86,7 @@ export function PatchCanvas({
   onParams,
   onRemove,
   onConnect,
+  onRewire,
   onDisconnect,
   onZoomBy,
   onFit,
@@ -89,9 +97,21 @@ export function PatchCanvas({
   onNavigate,
   onCommand,
   menuFlags = { hasClipboard: false, canUndo: false, canRedo: false },
+  pinchStartRef,
+  pinchingRef,
   pointer = "fine",
 }: PatchCanvasProps) {
   const [wire, setWire] = useState<WireDrag | null>(null);
+  const wireCleanup = useRef<(() => void) | null>(null);
+  const dragCleanup = useRef<(() => void) | null>(null);
+  const abortBackgroundDrag = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      wireCleanup.current?.();
+      dragCleanup.current?.();
+    },
+    [],
+  );
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(
     null,
   );
@@ -108,9 +128,62 @@ export function PatchCanvas({
     [containerRef, view],
   );
 
+  // Stable handlers let unchanged NodeViews retain memoization across parameter
+  // edits, while each gesture still snapshots the current graph and camera.
+  const gestureState = useLatest({ graph, nodeMap, selection, pointerToWorld, zoom: view.z });
+
+  // Only the pointer that began a drag may move, finish, or cancel it.
+  const trackDrag = useCallback(
+    (
+      pointerId: number,
+      onMove: (event: PointerEvent) => void,
+      onEnd: (event: PointerEvent) => void,
+      onCancel: () => void = () => {},
+      background = false,
+    ) => {
+      const move = (event: PointerEvent) => {
+        if (event.pointerId === pointerId) onMove(event);
+      };
+      const cleanup = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        dragCleanup.current = null;
+        abortBackgroundDrag.current = null;
+      };
+      const up = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return;
+        cleanup();
+        onEnd(event);
+      };
+      const cancel = (event: PointerEvent) => {
+        if (event.pointerId !== pointerId) return;
+        cleanup();
+        onCancel();
+      };
+      dragCleanup.current = cleanup;
+      if (background) {
+        abortBackgroundDrag.current = () => {
+          cleanup();
+          onCancel();
+        };
+      }
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
+    },
+    [],
+  );
+
   /* ── background: pan, marquee or clear selection ── */
   const handleBackgroundPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget || event.button !== 0) return;
+    if (
+      event.target !== event.currentTarget ||
+      event.button !== 0 ||
+      dragCleanup.current ||
+      pinchingRef?.current
+    )
+      return;
 
     // Shift-drag draws a selection box instead of panning.
     if (event.shiftKey) {
@@ -127,8 +200,6 @@ export function PatchCanvas({
         setMarquee({ x: box.x, y: box.y, w: box.width, h: box.height });
       };
       const up = (upEvent: PointerEvent) => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
         setMarquee(null);
         if (!moved) {
           onSelect({ ids: [], primary: null });
@@ -143,8 +214,7 @@ export function PatchCanvas({
         const ids = idsInBox(boxes, box);
         onSelect({ ids, primary: ids[0] ?? null });
       };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      trackDrag(event.pointerId, move, up, () => setMarquee(null), true);
       return;
     }
 
@@ -160,19 +230,17 @@ export function PatchCanvas({
       onViewChange({ ...start, x: start.x + dx, y: start.y + dy });
     };
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
       // A plain click on empty canvas clears the selection.
       if (!dragged) onSelect({ ids: [], primary: null });
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    trackDrag(event.pointerId, move, up, undefined, true);
   };
 
   /* ── node dragging (single or whole selection) ── */
   const handleHeaderPointerDown = useCallback(
     (event: ReactPointerEvent, node: NodeData) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || dragCleanup.current) return;
+      const { graph, selection, zoom } = gestureState.current;
       event.preventDefault();
 
       // Click semantics: shift toggles, plain click selects one, already-selected
@@ -197,7 +265,7 @@ export function PatchCanvas({
       );
       const originX = event.clientX;
       const originY = event.clientY;
-      const zoom = view.z;
+      const group = Symbol("node drag");
       let moved = false;
       const move = (moveEvent: PointerEvent) => {
         const dx = (moveEvent.clientX - originX) / zoom;
@@ -215,34 +283,32 @@ export function PatchCanvas({
           x: start.x + snapDx,
           y: start.y + snapDy,
         }));
-        if (moves.length === 1 && moves[0]) onMove(moves[0].id, moves[0].x, moves[0].y);
-        else onMoveMany(moves);
+        if (moves.length === 1 && moves[0]) onMove(moves[0].id, moves[0].x, moves[0].y, group);
+        else onMoveMany(moves, group);
       };
-      const up = () => {
-        window.removeEventListener("pointermove", move);
-        window.removeEventListener("pointerup", up);
-      };
-      window.addEventListener("pointermove", move);
-      window.addEventListener("pointerup", up);
+      trackDrag(event.pointerId, move, () => {});
     },
-    [graph.nodes, onMove, onMoveMany, onSelect, selection, view.z],
+    [gestureState, onMove, onMoveMany, onSelect, trackDrag],
   );
 
   /* ── wiring ── */
   const handlePortPointerDown = useCallback(
     (event: ReactPointerEvent, node: NodeData, direction: PortDirection, index: number) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || wireCleanup.current) return;
       event.stopPropagation();
       event.preventDefault();
+      const pointerId = event.pointerId;
+      const { graph, nodeMap, pointerToWorld } = gestureState.current;
 
       let from: PortRef = { node: node.id, port: index, dir: direction };
+      let edgeId: string | undefined;
       if (direction === "in") {
-        // Dragging from a connected input detaches the existing cable instead.
+        // Preview moving the last cable without changing the graph until drop.
         const existing = [...graph.edges]
           .reverse()
           .find((e) => e.to === node.id && e.toPort === index);
         if (existing) {
-          onDisconnect(existing.id);
+          edgeId = existing.id;
           from = { node: existing.from, port: existing.fromPort, dir: "out" };
         }
       }
@@ -253,32 +319,52 @@ export function PatchCanvas({
       const type = (from.dir === "out" ? fromSpec.outputs[from.port] : fromSpec.inputs[from.port])
         .type;
 
-      setWire({ from, type, ...pointerToWorld(event.clientX, event.clientY) });
+      setWire({ from, type, edgeId, ...pointerToWorld(event.clientX, event.clientY) });
 
-      const move = (moveEvent: PointerEvent) =>
+      const move = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== pointerId) return;
         setWire((current) =>
           current
             ? { ...current, ...pointerToWorld(moveEvent.clientX, moveEvent.clientY) }
             : current,
         );
-      const up = (upEvent: PointerEvent) => {
+      };
+      const cleanup = () => {
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", cancel);
+        wireCleanup.current = null;
+      };
+      const cancel = (cancelEvent: PointerEvent) => {
+        if (cancelEvent.pointerId !== pointerId) return;
+        cleanup();
+        setWire(null);
+      };
+      const up = (upEvent: PointerEvent) => {
+        if (upEvent.pointerId !== pointerId) return;
+        cleanup();
         setWire(null);
         const target = (
           document.elementFromPoint(upEvent.clientX, upEvent.clientY) as HTMLElement | null
         )?.closest<HTMLElement>("[data-port]");
-        if (!target) return;
-        onConnect(from, {
+        if (!target) {
+          if (edgeId) onDisconnect(edgeId);
+          return;
+        }
+        const to: PortRef = {
           node: target.dataset.node ?? "",
           port: Number(target.dataset.index),
           dir: target.dataset.direction as PortDirection,
-        });
+        };
+        if (edgeId) onRewire(edgeId, to);
+        else onConnect(from, to);
       };
+      wireCleanup.current = cleanup;
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", cancel);
     },
-    [graph.edges, nodeMap, onConnect, onDisconnect, pointerToWorld],
+    [gestureState, onConnect, onDisconnect, onRewire],
   );
 
   /* ── context menu ── */
@@ -302,6 +388,7 @@ export function PatchCanvas({
       setMenu({
         x: clientX,
         y: clientY,
+        world: pointerToWorld(clientX, clientY),
         target: port
           ? { kind: "port", id: port.dataset.index ?? "0", name: "" }
           : nodeId
@@ -311,7 +398,7 @@ export function PatchCanvas({
               : null,
       });
     },
-    [onSelect, selection],
+    [onSelect, selection, pointerToWorld],
   );
 
   const openMenu = useCallback(
@@ -330,12 +417,35 @@ export function PatchCanvas({
    * cancelled by any travel or early release.
    */
   const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const clearLongPress = () => {
+  const clearLongPress = useCallback(() => {
     if (longPress.current) {
       window.clearTimeout(longPress.current.timer);
       longPress.current = null;
     }
-  };
+  }, []);
+  useEffect(() => () => clearLongPress(), [clearLongPress]);
+  useEffect(() => {
+    const onBlur = () => {
+      clearLongPress();
+      wireCleanup.current?.();
+      dragCleanup.current?.();
+      setWire(null);
+      setMarquee(null);
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, [clearLongPress]);
+  useEffect(() => {
+    if (!pinchStartRef) return;
+    const abort = () => {
+      abortBackgroundDrag.current?.();
+      clearLongPress();
+    };
+    pinchStartRef.current = abort;
+    return () => {
+      if (pinchStartRef.current === abort) pinchStartRef.current = null;
+    };
+  }, [pinchStartRef, clearLongPress]);
 
   const startLongPress = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -351,7 +461,7 @@ export function PatchCanvas({
         }, 450),
       };
     },
-    [openMenuAt],
+    [openMenuAt, clearLongPress],
   );
 
   const menuItems = useMemo(() => {
@@ -384,12 +494,18 @@ export function PatchCanvas({
     const map = new Map<string, string>();
     if (!wire) return map;
     const direction: PortDirection = wire.from.dir === "out" ? "in" : "out";
+    const previewGraph = wire.edgeId
+      ? { ...graph, edges: graph.edges.filter((edge) => edge.id !== wire.edgeId) }
+      : graph;
     for (const node of graph.nodes) {
       const spec = SPECS[node.type];
       const ports = direction === "in" ? spec.inputs : spec.outputs;
       let flags = "";
       ports.forEach((_, index) => {
-        if (checkConnection(graph, wire.from, { node: node.id, port: index, dir: direction }).ok) {
+        if (
+          checkConnection(previewGraph, wire.from, { node: node.id, port: index, dir: direction })
+            .ok
+        ) {
           flags += `${direction === "in" ? "i" : "o"}${index};`;
         }
       });
@@ -467,22 +583,24 @@ export function PatchCanvas({
           height="1"
           aria-hidden="true"
         >
-          {graph.edges.map((edge) => {
-            const source = nodeMap.get(edge.from);
-            const target = nodeMap.get(edge.to);
-            if (!source || !target) return null;
-            const from = portPosition(source, "out", edge.fromPort);
-            const to = portPosition(target, "in", edge.toPort);
-            return (
-              <Cable
-                key={edge.id}
-                edgeId={edge.id}
-                d={cablePath(from, to)}
-                type={SPECS[source.type].outputs[edge.fromPort].type}
-                sourceNodeId={edge.from}
-              />
-            );
-          })}
+          {graph.edges
+            .filter((edge) => edge.id !== wire?.edgeId)
+            .map((edge) => {
+              const source = nodeMap.get(edge.from);
+              const target = nodeMap.get(edge.to);
+              if (!source || !target) return null;
+              const from = portPosition(source, "out", edge.fromPort);
+              const to = portPosition(target, "in", edge.toPort);
+              return (
+                <Cable
+                  key={edge.id}
+                  edgeId={edge.id}
+                  d={cablePath(from, to)}
+                  type={SPECS[source.type].outputs[edge.fromPort].type}
+                  sourceNodeId={edge.from}
+                />
+              );
+            })}
           {draggedCable && (
             <path
               d={draggedCable.d}
@@ -524,7 +642,7 @@ export function PatchCanvas({
       </div>
 
       <div
-        className="absolute left-3 top-3"
+        className="absolute bottom-3 right-3"
         onPointerDown={(event) => event.stopPropagation()}
         onWheel={(event) => event.stopPropagation()}
       >
@@ -533,15 +651,18 @@ export function PatchCanvas({
 
       {menu && onCommand && (
         <ContextMenu
+          key={`${menu.x}:${menu.y}:${menu.target?.kind ?? "canvas"}:${menu.target && "id" in menu.target ? menu.target.id : ""}`}
           request={menu}
           items={menuItems}
           pointer={pointer}
-          onAction={onCommand}
+          onAction={(id) =>
+            onCommand(id, !menu.target && id.startsWith("node-add:") ? menu.world : undefined)
+          }
           onClose={() => setMenu(null)}
         />
       )}
 
-      <div className="absolute bottom-3 right-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
+      <div className="absolute bottom-3 left-3 flex items-center border border-[#2a2a31] bg-[#0b0b0e] text-[10px] text-[#8a8a93]">
         <button
           type="button"
           aria-label="Уменьшить"

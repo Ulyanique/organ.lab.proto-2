@@ -119,7 +119,7 @@ describe("node height tokens", () => {
     for (const spec of SPEC_LIST) {
       const extra = SPECS.harmony.params.find((p) => p.kind === "slider")!;
       const grown = { ...spec, params: [...spec.params, extra] };
-      const withoutGap = spec.params.length === 0 ? 0 : CONTROL_GAP;
+      const withoutGap = spec.params.length === 0 && !spec.extra ? 0 : CONTROL_GAP;
       expect(nodeHeight(grown), `${spec.type}: высота не учла новый контрол`).toBe(
         nodeHeight(spec) + SLIDER_H + withoutGap,
       );
@@ -134,7 +134,7 @@ describe("node height tokens", () => {
         0,
       );
       const gaps = spec.params.length > 1 ? (spec.params.length - 1) * CONTROL_GAP : 0;
-      const spectrum = spec.extra === "spectrum" ? SPECTRUM_H : 0;
+      const spectrum = spec.extra ? SPECTRUM_H + (spec.params.length ? CONTROL_GAP : 0) : 0;
       expect(nodeHeight(spec), `${spec.type}: высота разошлась с токенами`).toBe(
         HEADER_H + portsHeight(spec) + 12 + controls + gaps + spectrum,
       );

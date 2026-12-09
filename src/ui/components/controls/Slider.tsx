@@ -2,12 +2,14 @@ import { useRef } from "react";
 import { clamp } from "../../../core/math";
 import type { SliderSpec } from "../../../graph/specTypes";
 import { formatSliderValue } from "../../lib/format";
-import { capturePointer, hasPointerCapture } from "../../lib/pointer";
+import { capturePointer } from "../../lib/pointer";
+import { useControlGesture } from "../../hooks/useControlGesture";
+import { useLatest } from "../../hooks/useLatest";
 
 interface SliderProps {
   spec: SliderSpec;
   value: number;
-  onChange: (value: number) => void;
+  onChange: (value: number, group?: symbol) => void;
 }
 
 /**
@@ -27,6 +29,7 @@ interface SliderProps {
  */
 export function Slider({ spec, value, onChange }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const { begin, end } = useControlGesture();
 
   const toNormalised = (raw: number) =>
     spec.log
@@ -41,13 +44,15 @@ export function Slider({ spec, value, onChange }: SliderProps) {
     return clamp(next, spec.min, spec.max);
   };
 
-  const setFromPointer = (clientX: number) => {
+  const setFromPointer = (clientX: number, group: symbol) => {
     const track = trackRef.current;
     if (!track) return;
     const rect = track.getBoundingClientRect();
-    onChange(fromNormalised(clamp((clientX - rect.left) / rect.width, 0, 1)));
+    if (rect.width <= 0) return;
+    onChange(fromNormalised(clamp((clientX - rect.left) / rect.width, 0, 1)), group);
   };
 
+  const setFromPointerRef = useLatest(setFromPointer);
   const normalised = clamp(toNormalised(value), 0, 1);
   const percent = normalised * 100;
 
@@ -70,21 +75,48 @@ export function Slider({ spec, value, onChange }: SliderProps) {
         className="relative h-[14px] cursor-ew-resize touch-none"
         onPointerDown={(event) => {
           event.stopPropagation();
+          const group = begin(event.pointerId, (move, token) =>
+            setFromPointerRef.current(move.clientX, token),
+          );
+          if (!group) return;
           capturePointer(event.currentTarget, event.pointerId);
-          setFromPointer(event.clientX);
+          setFromPointer(event.clientX, group);
         }}
-        onPointerMove={(event) => {
-          if (hasPointerCapture(event.currentTarget, event.pointerId)) {
-            setFromPointer(event.clientX);
-          }
+        onPointerUp={(event) => {
+          end(event.pointerId);
+        }}
+        onPointerCancel={(event) => {
+          end(event.pointerId);
+        }}
+        onLostPointerCapture={(event) => {
+          end(event.pointerId);
         }}
         onDoubleClick={() => onChange(spec.def)}
         onKeyDown={(event) => {
-          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-          event.preventDefault();
-          const direction = event.key === "ArrowRight" ? 1 : -1;
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
           const delta = spec.step ?? (spec.max - spec.min) / 100;
-          onChange(clamp(value + direction * delta, spec.min, spec.max));
+          let next: number;
+          switch (event.key) {
+            case "Home":
+              next = spec.min;
+              break;
+            case "End":
+              next = spec.max;
+              break;
+            case "ArrowRight":
+            case "ArrowUp":
+              next = clamp(value + delta, spec.min, spec.max);
+              break;
+            case "ArrowLeft":
+            case "ArrowDown":
+              next = clamp(value - delta, spec.min, spec.max);
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          if (next !== value) onChange(next);
         }}
       >
         {/* Rail, centred in the 14 px target so the pointer does not have to be exact. */}

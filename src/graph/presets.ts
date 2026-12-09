@@ -3,6 +3,7 @@
  */
 import type { Params } from "./specTypes";
 import type { Edge, Graph } from "./types";
+import { defaultParams, nodeHeight, SPECS } from "./spec";
 
 export interface PresetDef {
   readonly id: string;
@@ -42,7 +43,7 @@ function patch(c: Cfg): Graph {
     ["cho", "chorale", 448, 216, c.chorale],
     ["mel", "melody", 448, 402, c.melody],
     ["orgL", "organ", 670, 30, c.organLow],
-    ["orgH", "organ", 670, 418, c.organHigh],
+    ["orgH", "organ", 670, 30 + nodeHeight(SPECS.organ) + 28, c.organHigh],
     ["flt", "filter", 928, 60, c.filter],
     ["dly", "delay", 1134, 120, c.delay],
     ["rev", "reverb", 1340, 180, c.reverb],
@@ -53,7 +54,8 @@ function patch(c: Cfg): Graph {
     type: type as Graph["nodes"][number]["type"],
     x,
     y,
-    params: { ...params },
+    params:
+      type === "organ" || type === "melody" ? { ...defaultParams(type), ...params } : { ...params },
   }));
   const edges: Edge[] = [
     buildEdge("clock", 0, "harm", 0),
@@ -88,7 +90,19 @@ export const PRESETS: readonly PresetDef[] = [
         harmony: { length: 8, wander: 0.55, tension: 0.35, open: 0.3, model: 0 },
         pedal: { mode: 0, octave: 2, fifth: 1 },
         chorale: { octave: 3, voices: 3, stagger: 0.6 },
-        melody: { density: 0.3, octave: 4, range: 9, rest: 0.5, memory: 0.6, evolve: 0.5 },
+        melody: {
+          density: 0.3,
+          octave: 4,
+          range: 9,
+          rest: 0.5,
+          memory: 0.6,
+          evolve: 0.5,
+          contour: 1,
+          rhythm: 0,
+          phraseGaps: 0.15,
+          chordTones: 0.45,
+          expression: 0.3,
+        },
         organLow: {
           preset: 0,
           temperament: 2,
@@ -138,7 +152,20 @@ export const PRESETS: readonly PresetDef[] = [
         harmony: { length: 12, wander: 0.7, tension: 0.5, open: 0.15, model: 0 },
         pedal: { mode: 1, octave: 2, fifth: 1 },
         chorale: { octave: 4, voices: 4, stagger: 0.3 },
-        melody: { density: 0.5, octave: 4, range: 11, rest: 0.35, memory: 0.7, evolve: 0.6 },
+        melody: {
+          density: 0.5,
+          octave: 4,
+          range: 11,
+          rest: 0.35,
+          memory: 0.7,
+          evolve: 0.6,
+          contour: 2,
+          rhythm: 3,
+          phraseGaps: 0.1,
+          chordTones: 0.4,
+          expression: 0.4,
+          articulation: 0.2,
+        },
         organLow: {
           preset: 1,
           temperament: 2,
@@ -188,7 +215,19 @@ export const PRESETS: readonly PresetDef[] = [
         harmony: { length: 12, wander: 0.4, tension: 0.6, open: 0.5, model: 0 },
         pedal: { mode: 2, octave: 1, fifth: 0 },
         chorale: { octave: 3, voices: 3, stagger: 1 },
-        melody: { density: 0.15, octave: 3, range: 8, rest: 0.8, memory: 0.8, evolve: 0.7 },
+        melody: {
+          density: 0.15,
+          octave: 3,
+          range: 8,
+          rest: 0.8,
+          memory: 0.8,
+          evolve: 0.7,
+          contour: 3,
+          rhythm: 0,
+          phraseGaps: 0.3,
+          chordTones: 0.25,
+          expression: 0.25,
+        },
         organLow: {
           preset: 3,
           temperament: 0,

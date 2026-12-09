@@ -1,3 +1,4 @@
+import { SPEC_LIST } from "../../src/graph/spec";
 import { describe, expect, it } from "vitest";
 import {
   buildCommands,
@@ -48,8 +49,10 @@ describe("buildCommands", () => {
     expect(kinds[0]).toBe("patch");
     expect(kinds).toContain("view");
     expect(kinds).toContain("preset");
-    // 11 node types to insert + one "go to" entry per node already in the patch.
-    expect(kinds.filter((kind) => kind === "node").length).toBe(11 + sources.nodes.length);
+    // One insert command per node type plus one "go to" entry per existing node.
+    expect(kinds.filter((kind) => kind === "node").length).toBe(
+      SPEC_LIST.length + sources.nodes.length,
+    );
     expect(new Set(commands.map((command) => command.id)).size).toBe(commands.length);
   });
 
@@ -66,7 +69,7 @@ describe("buildCommands", () => {
   it("keeps one add command per type even for an empty patch", () => {
     const commands = buildCommands({ ...sources, nodes: [] });
     const adds = commands.filter((command) => command.id.startsWith("node-add:"));
-    expect(adds).toHaveLength(11);
+    expect(adds).toHaveLength(SPEC_LIST.length);
     expect(commands.filter((command) => command.id.startsWith("node-focus:"))).toHaveLength(0);
     expect(adds.every((command) => !command.hint.includes("в патче"))).toBe(true);
   });

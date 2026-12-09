@@ -12,6 +12,40 @@ import {
 import { PRESETS, buildDefaultGraph } from "../../src/graph/presets";
 
 describe("parseGraph", () => {
+  it("defaults the contour in older melody patches and preserves an explicitly selected contour", () => {
+    const raw = {
+      nodes: [{ id: "m", type: "melody", x: 0, y: 0, params: { density: 0.4 } }],
+      edges: [],
+    };
+    const old = parseGraph(raw)!;
+    expect(old.nodes[0].params.contour).toBe(0);
+    expect(old.nodes[0].params.rhythm).toBe(0);
+    expect(old.nodes[0].params.phraseGaps).toBe(0.2);
+    expect(old.nodes[0].params.chordTones).toBe(0.35);
+    expect(old.nodes[0].params.expression).toBe(0);
+    expect(old.nodes[0].params.articulation).toBe(0);
+    expect(old.nodes[0].params.density).toBe(0.4);
+    const updated = {
+      ...old,
+      nodes: [
+        {
+          ...old.nodes[0],
+          params: {
+            ...old.nodes[0].params,
+            contour: 3,
+            rhythm: 3,
+            expression: 0.75,
+            articulation: 0.8,
+          },
+        },
+      ],
+    };
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.contour).toBe(3);
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.rhythm).toBe(3);
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.expression).toBe(0.75);
+    expect(parseDocument(toDocument(updated))?.nodes[0].params.articulation).toBe(0.8);
+  });
+
   it("rejects payloads that are not objects with node/edge arrays", () => {
     expect(parseGraph(null)).toBeNull();
     expect(parseGraph({ nodes: [] })).toBeNull();
@@ -47,6 +81,31 @@ describe("parseGraph", () => {
     expect(organ.params.bars).toEqual([8, 0, 8, 8, 8, 8, 8, 8, 8]);
     expect(organ.params.attack).toBe(1.5);
     expect(organ.params.tone).toBe(2200);
+  });
+
+  it("preserves polyphony and defaults it for older organ nodes", () => {
+    const graph = parseGraph({
+      nodes: [
+        { id: "old", type: "organ", x: 0, y: 0, params: {} },
+        { id: "new", type: "organ", x: 10, y: 0, params: { polyphony: 16 } },
+      ],
+      edges: [],
+    });
+    expect(graph!.nodes[0].params.polyphony).toBe(8);
+    expect(graph!.nodes[1].params.polyphony).toBe(16);
+    expect(parseDocument(toDocument(graph!))!.nodes[1].params.polyphony).toBe(16);
+  });
+
+  it("preserves spectrogram speed and defaults older visualization nodes", () => {
+    const graph = parseGraph({
+      nodes: [
+        { id: "old", type: "spectrogram", x: 0, y: 0, params: {} },
+        { id: "new", type: "spectrogram", x: 10, y: 0, params: { speed: 55 } },
+      ],
+      edges: [],
+    });
+    expect(graph!.nodes[0].params.speed).toBe(30);
+    expect(parseDocument(toDocument(graph!))!.nodes[1].params.speed).toBe(55);
   });
 
   it("drops edges that reference missing nodes or mismatched ports", () => {

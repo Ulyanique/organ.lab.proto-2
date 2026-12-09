@@ -20,8 +20,10 @@ export class OutputUnit extends Unit {
     this.analyser.fftSize = 4096;
     this.analyser.smoothingTimeConstant = 0.88;
 
-    this.level.connect(this.compressor);
+    // Keep the analyser in the rendered signal path; disconnected analyser
+    // branches can be culled by browsers and report a frozen spectrum.
     this.level.connect(this.analyser);
+    this.analyser.connect(this.compressor);
     this.compressor.connect(host.master);
     this.input = this.level;
     this.onParams();
@@ -33,6 +35,7 @@ export class OutputUnit extends Unit {
 
   override dispose(): void {
     this.level.disconnect();
+    this.analyser.disconnect();
     this.compressor.disconnect();
   }
 }

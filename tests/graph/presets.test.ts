@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { PRESETS, buildDefaultGraph } from "../../src/graph/presets";
 import { checkConnection } from "../../src/graph/queries";
-import { SPECS } from "../../src/graph/spec";
+import { SPECS, nodeHeight } from "../../src/graph/spec";
 import { nodeTypeSchema } from "../../src/core/schema";
+import { parseDocument, toDocument } from "../../src/graph/persistence";
 
 describe("presets", () => {
   it("exposes three uniquely-identified patches", () => {
@@ -36,6 +37,58 @@ describe("presets", () => {
       }
     },
   );
+
+  it.each(PRESETS.map((preset) => [preset.name, preset.build] as const))(
+    "%s keeps the organ controls unobstructed",
+    (_name, build) => {
+      const organs = build()
+        .nodes.filter((node) => node.type === "organ")
+        .sort((a, b) => a.y - b.y);
+      expect(organs[1]!.y).toBeGreaterThanOrEqual(organs[0]!.y + nodeHeight(SPECS.organ));
+      expect(organs.every((node) => node.params.polyphony === 8)).toBe(true);
+    },
+  );
+
+  it("gives each factory melody a distinct editable character and round-trips it", () => {
+    const expected = [
+      {
+        contour: 1,
+        rhythm: 0,
+        phraseGaps: 0.15,
+        chordTones: 0.45,
+        expression: 0.3,
+        articulation: 0,
+      },
+      {
+        contour: 2,
+        rhythm: 3,
+        phraseGaps: 0.1,
+        chordTones: 0.4,
+        expression: 0.4,
+        articulation: 0.2,
+      },
+      {
+        contour: 3,
+        rhythm: 0,
+        phraseGaps: 0.3,
+        chordTones: 0.25,
+        expression: 0.25,
+        articulation: 0,
+      },
+    ];
+    PRESETS.forEach((preset, index) => {
+      const graph = preset.build();
+      const melody = graph.nodes.find((node) => node.type === "melody")!;
+      expect(melody.params).toMatchObject(expected[index]);
+      expect(
+        parseDocument(toDocument(graph))?.nodes.find((node) => node.type === "melody")?.params,
+      ).toEqual(melody.params);
+      melody.params.contour = 0;
+      expect(preset.build().nodes.find((node) => node.type === "melody")?.params.contour).toBe(
+        expected[index].contour,
+      );
+    });
+  });
 
   it("starts from a fresh graph each call", () => {
     const a = buildDefaultGraph();

@@ -1,38 +1,51 @@
-import { degToSemi, toMidi, type Chord, type Win } from "../../core/music";
-import { clamp, mod } from "../../core/math";
+import { degToSemi, toMidi, type Win } from "../../core/music";
+import { clamp } from "../../core/math";
 import { globalRng, type Rng } from "../../core/random";
 import type { UnitHost } from "../unit";
 import type { Params } from "../../graph/specTypes";
 import { Generator } from "./generator";
+import { freshMotif, mutateMotif, type Step } from "./melodyMotif";
+import { queuePhrase, shapeRhythm, type QueuedNote } from "./melodyPhrase";
+import { resolveDegree, type PhraseEnding } from "./melodyPitch";
 
-interface Step {
-  delta: number;
-  duration: number;
+interface Motif {
+  steps: Step[];
+  start: number;
 }
 
-interface QueuedNote {
-  degree: number;
-  duration: number;
-  anchor: boolean;
-}
-
-const DURATION_CHOICES = [0.5, 1, 1.5, 2, 3, 4] as const;
+const MOTIF_LIMIT = 4;
 
 /** Melodic memory unit: mutates a repeating contour between rests. */
 export class MelodyUnit extends Generator {
-  private steps: Step[] = [];
-  private lastStart = 0;
+  private motifs: Motif[] = [];
   private queue: QueuedNote[] = [];
+  private previousEnding: PhraseEnding | null = null;
   private readonly rng: Rng;
+  private contour: number;
+  private rhythm: number;
 
   constructor(host: UnitHost, id: string, params: Params, deps: { rng?: Rng } = {}) {
     super(host, id, params);
     this.rng = deps.rng ?? globalRng;
+    this.contour = this.num("contour");
+    this.rhythm = this.num("rhythm");
+  }
+
+  protected override onParams(): void {
+    const contour = this.num("contour");
+    const rhythm = this.num("rhythm");
+    if (contour !== this.contour || rhythm !== this.rhythm) {
+      // Finish the queued phrase, then create a fresh motif with the new settings.
+      this.motifs = [];
+      this.contour = contour;
+      this.rhythm = rhythm;
+    }
   }
 
   override reset(): void {
     super.reset();
     this.queue = [];
+    this.previousEnding = null;
   }
 
   run(win: Win): void {
@@ -47,16 +60,21 @@ export class MelodyUnit extends Generator {
       const note = this.queue.shift();
       if (!note) break;
       const beat = this.nextBeat;
-      const degree = note.anchor
-        ? this.snapToChord(note.degree, upstream.chordAt(beat), upstream.scale)
-        : note.degree;
-      const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
-      this.emit(
-        midi,
-        win.t0 + (beat - win.b0) * spb,
-        note.duration * spb * 0.97,
-        this.rng.range(0.55, 0.95),
-      );
+      if (!note.rest) {
+        const degree = resolveDegree(
+          note,
+          beat,
+          note.harmonic ? upstream.chordAt(beat) : null,
+          upstream.scale,
+          this.previousEnding,
+        );
+        if (note.last) this.previousEnding = { degree, end: beat + note.duration };
+        const midi = toMidi(upstream.root, degToSemi(upstream.scale, degree), 0);
+        const naturalVelocity = this.rng.range(0.55, 0.95);
+        const velocity =
+          naturalVelocity * (1 - note.expressionAmount) + note.expression * note.expressionAmount;
+        this.emit(midi, win.t0 + (beat - win.b0) * spb, note.duration * spb * note.gate, velocity);
+      }
       this.nextBeat += note.duration;
       if (this.queue.length === 0) this.nextBeat += this.restLength(beat);
     }
@@ -80,10 +98,15 @@ export class MelodyUnit extends Generator {
 
     let steps: Step[];
     let start: number;
-    if (this.steps.length > 0 && this.rng.next() < this.num("memory")) {
-      steps = this.mutate(this.steps, target);
+    if (this.motifs.length > 0 && this.rng.next() < this.num("memory")) {
+      // Recent phrases are favoured, but older motifs can return in a new form.
+      const source =
+        this.motifs.length === 1
+          ? this.motifs[0]
+          : this.rng.weighted(this.motifs.map((motif, index) => [motif, index + 1] as const));
+      steps = mutateMotif(source.steps, target, this.rng);
       start =
-        this.lastStart +
+        source.start +
         this.rng.weighted<number>([
           [0, 4],
           [2, 1.5],
@@ -94,86 +117,27 @@ export class MelodyUnit extends Generator {
           [-4, 0.6],
         ]);
     } else {
-      steps = this.fresh(target);
+      steps = freshMotif(target, this.num("contour"), this.rng);
       const spread = Math.max(1, Math.floor(range / 3));
       start = center + this.rng.int(-spread, spread);
     }
+    steps = shapeRhythm(steps, target, this.num("rhythm"));
     start = clamp(start, low, high);
-    this.steps = steps;
-    this.lastStart = start;
+    this.motifs.push({ steps, start });
+    if (this.motifs.length > MOTIF_LIMIT) this.motifs.shift();
 
-    let current = start;
-    this.queue = steps.map((step, index) => {
-      if (index > 0) {
-        current += step.delta;
-        if (current > high) current = high - 1;
-        if (current < low) current = low + 1;
-      }
-      return {
-        degree: current,
-        duration: step.duration,
-        anchor: index === 0 || index === steps.length - 1,
-      };
-    });
-  }
-
-  private duration(target: number): number {
-    const spread = 0.6 * target + 0.3;
-    return this.rng.weighted(
-      DURATION_CHOICES.map(
-        (option) => [option, Math.exp(-(((option - target) / spread) ** 2)) + 0.02] as const,
-      ),
+    this.queue = queuePhrase(
+      steps,
+      start,
+      low,
+      high,
+      {
+        phraseGaps: this.num("phraseGaps"),
+        chordTones: this.num("chordTones"),
+        expression: this.num("expression"),
+        articulation: this.num("articulation"),
+      },
+      this.rng,
     );
-  }
-
-  private fresh(target: number): Step[] {
-    const count = this.rng.int(3, 7);
-    const steps: Step[] = [];
-    for (let i = 0; i < count; i++) {
-      steps.push({ delta: i === 0 ? 0 : this.stepDelta(), duration: this.duration(target) });
-    }
-    steps[count - 1].duration *= this.rng.pick([1.5, 2, 2]);
-    return steps;
-  }
-
-  private mutate(source: Step[], target: number): Step[] {
-    const steps = source.map((step) => ({ ...step }));
-    const roll = this.rng.next();
-    if (roll < 0.45) {
-      steps[this.rng.int(1, steps.length - 1)].delta = this.rng.pick([-2, -1, 1, 2]);
-    } else if (roll < 0.7) {
-      steps[this.rng.int(0, steps.length - 1)].duration = this.duration(target);
-    } else if (roll < 0.85 && steps.length > 3) {
-      steps.splice(this.rng.int(1, steps.length - 2), 1);
-    } else if (steps.length < 8) {
-      steps.splice(this.rng.int(1, steps.length), 0, {
-        delta: this.rng.pick([-1, 1, -2, 2]),
-        duration: this.duration(target),
-      });
-    }
-    return steps;
-  }
-
-  private stepDelta(): number {
-    return this.rng.weighted<number>([
-      [-1, 0.34],
-      [1, 0.28],
-      [-2, 0.12],
-      [2, 0.1],
-      [0, 0.05],
-      [-3, 0.04],
-      [3, 0.03],
-      [-4, 0.02],
-      [4, 0.02],
-    ]);
-  }
-
-  /** Pull a note onto the nearest chord tone. */
-  private snapToChord(degree: number, chord: Chord, scale: readonly number[]): number {
-    const pitchClasses = new Set(chord.semis.map((s) => mod(s, 12)));
-    for (const offset of [0, 1, -1, 2, -2]) {
-      if (pitchClasses.has(mod(degToSemi(scale, degree + offset), 12))) return degree + offset;
-    }
-    return degree;
   }
 }

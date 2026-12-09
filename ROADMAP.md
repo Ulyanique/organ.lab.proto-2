@@ -100,8 +100,9 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 
 - [x] **Трубы, а не гармоники** — один осциллятор на drawbar-ранг со своей фазой
       (`phasedWave`), расстройкой (`pipeDetune`) и кривой громкости (`drawbarGain`).
-- [x] **Пул голосов** — фиксированные 24 голоса, создаются в `onParams`; **измерено: 0
-      аудиоузлов на ноту** на 64 нотах (было — осциллятор и шумовая цепь на каждую).
+- [x] **Пул голосов** — настраиваемый предел 1–24 (по умолчанию 8), повторное использование
+      прогретых голосов. Дополнительные голоса создаются постепенно либо по требованию
+      ноты, если прогрев ещё не завершён; тихие голоса отключаются от render graph.
 - [x] **Живые drawbar'ы** — вытягивание регистра слышно на зажатом аккорде.
 - [x] **Темпераменты** — Веркмайстер III, Кирнбергер III, чистый и пифагорейский рядом с
       12-TET (`src/core/temperament.ts`). Таблицы сверены с опубликованными: Кирнбергер даёт
@@ -114,9 +115,9 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 - [x] **Velocity больше не громкость** — форма чиффа, не уровень: у трубы одна громкость,
       её задаёт мех, а не сила удара по клавише. Разброс 1.56× вместо 5×.
 - [x] **Копулы и мануалы** — «Копула 4′» и «Копула 16′» добавляют к каждой ноте второй и
-      третий набор труб на октаву выше и ниже. Все регистры делят один конверт,паннер и
-      чифф-цепочку; пул голосов не расширялся — неактивные регистры просто мутятся (gain → 0),
-      так что переключение копулы — чистая гайн-автоматизация без аллокаций на аудио-пути.
+      третий набор труб на октаву выше и ниже. Все регистры делят один конверт, паннер и
+      чифф-цепочку. При первом включении копулы отсутствующие регистры создаются по
+      требованию; последующие переключения используют готовые узлы, заглушая неактивные.
 
 - [x] Pluggable **harmony models** (Markov, functional, ambient drones) behind a strategy
       interface. `HarmonyUnit` owns the engine loop; `nextChord` is delegated to a
@@ -132,7 +133,7 @@ Legend: `[x]` done · `[ ]` planned · `[~]` in progress
 ## v1.5 — Performance and audio quality
 
 - [ ] Move impulse-response generation into an **AudioWorklet** (off the main thread).
-- [x] **Voice pooling** for the organ (recycle oscillators instead of allocating per note). Done in `6535a47`: fixed pool of 24 voices built in `onParams`, zero audio nodes allocated per note (measured across 64 notes).
+- [x] **Voice pooling** for the organ: reuse prepared voices, with a configurable 1–24 limit and gradual spare-pool growth. A note may allocate a voice on demand before warm-up completes.
 - [ ] **Adaptive scheduling**: widen look-ahead when the tab is under load.
 - [ ] Benchmark harness (Vitest `bench`) for reconcile, generator ticks, IR generation.
 - [ ] Offline render mode using `OfflineAudioContext` for deterministic exports.

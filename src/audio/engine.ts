@@ -14,12 +14,19 @@ import { NOTE_NAMES, Transport, defaultCtx, type MusicCtx, type Win } from "../c
 import type { Graph, NodeData } from "../graph/types";
 
 import { createTicker, type Ticker } from "./clockWorker";
+import {
+  SCHEDULER_WINDOW_MS,
+  summarizeScheduler,
+  type SchedulerSample,
+} from "./schedulerTelemetry";
 import { reconcile, isContextSource, type Reconciliation } from "./reconcile";
 import { GENERATOR_FACTORY } from "./generators";
 import { HarmonyUnit } from "./generators/harmony";
 import { KeyUnit } from "./generators/key";
 import { SOUND_FACTORY } from "./units";
 import { OutputUnit } from "./units/output";
+import { OrganUnit } from "./units/organ";
+import { VisualizerUnit } from "./units/visualizer";
 import type { Unit } from "./unit";
 import { type UnitHost } from "./unit";
 import type { EngineStatus } from "./types";
@@ -44,6 +51,7 @@ const UNIT_FACTORY = { ...GENERATOR_FACTORY, ...SOUND_FACTORY };
 export class Engine implements UnitHost {
   private ctxInternal: AudioContext | null = null;
   private masterInternal: GainNode | null = null;
+  private masterAnalyser: AnalyserNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private graph: Graph = { nodes: [], edges: [] };
   private runtime: Reconciliation = { units: new Map(), audioEdges: new Map(), generators: [] };
@@ -52,6 +60,7 @@ export class Engine implements UnitHost {
   private ticker: Ticker | null = null;
   private stopTimeout: number | undefined;
   private isRunning = false;
+  private readonly schedulerDelays: SchedulerSample[] = [];
 
   /* ── UnitHost ── */
 
@@ -92,7 +101,18 @@ export class Engine implements UnitHost {
     master.gain.setValueAtTime(master.gain.value, now);
     master.gain.linearRampToValueAtTime(1, now + START_FADE_SECONDS);
     this.isRunning = true;
-    this.ticker ??= createTicker(TICK_MS, () => this.tick());
+    this.schedulerDelays.length = 0;
+    this.ticker ??= createTicker(TICK_MS, (delay) => {
+      if (!this.isRunning) return;
+      const time = Date.now();
+      this.schedulerDelays.push({ time, delay });
+      while (
+        this.schedulerDelays.length &&
+        this.schedulerDelays[0].time < time - SCHEDULER_WINDOW_MS
+      )
+        this.schedulerDelays.shift();
+      this.tick();
+    });
     this.ticker.start();
     this.tick();
   }
@@ -126,11 +146,17 @@ export class Engine implements UnitHost {
       window.AudioContext ??
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) throw new Error("Web Audio API is not supported in this browser");
-    const ctx = new Ctor({ latencyHint: "playback" });
+    // Use the browser default, matching the independently working output test.
+    // This also avoids forcing a high-latency output configuration.
+    const ctx = new Ctor();
     this.ctxInternal = ctx;
     const master = ctx.createGain();
     master.gain.value = 0;
-    master.connect(ctx.destination);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    master.connect(analyser);
+    analyser.connect(ctx.destination);
+    this.masterAnalyser = analyser;
     this.masterInternal = master;
     const length = ctx.sampleRate * 2;
     const noise = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -165,6 +191,9 @@ export class Engine implements UnitHost {
   private tick(): void {
     if (!this.ctxInternal || !this.isRunning) return;
     const now = this.ctxInternal.currentTime;
+    for (const unit of this.runtime.units.values()) {
+      if (unit instanceof OrganUnit) unit.parkIdleVoices(now);
+    }
     const windows = new Map<object, Win | null>();
     for (const generator of this.runtime.generators) {
       const transport = generator.clock?.getTransport() ?? this.defaultTransport;
@@ -218,16 +247,50 @@ export class Engine implements UnitHost {
     return best;
   }
 
-  getAnalyser(): AnalyserNode | null {
+  getAnalyser(nodeId?: string): AnalyserNode | null {
+    if (nodeId) {
+      const unit = this.runtime.units.get(nodeId);
+      return unit instanceof OutputUnit || unit instanceof VisualizerUnit ? unit.analyser : null;
+    }
     for (const unit of this.runtime.units.values()) {
       if (unit instanceof OutputUnit) return unit.analyser;
     }
     return null;
   }
 
+  /** Instantaneous levels before the output compressor and after the master bus. */
+  outputDiagnostics(): {
+    state: AudioContextState;
+    gain: number;
+    input: number;
+    output: number;
+  } | null {
+    if (!this.ctxInternal || !this.masterInternal || !this.masterAnalyser) return null;
+    const peak = (analyser: AnalyserNode | null): number => {
+      if (!analyser) return 0;
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      return samples.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+    };
+    return {
+      state: this.ctxInternal.state,
+      gain: this.masterInternal.gain.value,
+      input: peak(this.getAnalyser()),
+      output: peak(this.masterAnalyser),
+    };
+  }
+
   status(): EngineStatus {
     if (!this.ctxInternal) {
-      return { running: false, elapsed: 0, key: "—", chord: "—", voices: 0 };
+      return {
+        running: false,
+        elapsed: 0,
+        key: "—",
+        chord: "—",
+        voices: 0,
+        schedulerDelayMs: null,
+        schedulerWarning: false,
+      };
     }
     const now = this.ctxInternal.currentTime;
     const units = [...this.runtime.units.values()];
@@ -244,12 +307,21 @@ export class Engine implements UnitHost {
       chord = context.chordAt(0).name;
     }
 
+    const scheduler = summarizeScheduler(this.schedulerDelays, Date.now());
+
     return {
       running: this.isRunning,
       elapsed: now,
       key: `${NOTE_NAMES[context.root]} ${context.modeName.toLowerCase()}`,
       chord,
-      voices: units.filter((u) => u.input !== undefined).length,
+      voices: this.isRunning
+        ? units.reduce(
+            (count, unit) => count + (unit instanceof OrganUnit ? unit.activeVoiceCount(now) : 0),
+            0,
+          )
+        : 0,
+      schedulerDelayMs: this.isRunning ? scheduler.maxMs : null,
+      schedulerWarning: this.isRunning && scheduler.warning,
     };
   }
 }

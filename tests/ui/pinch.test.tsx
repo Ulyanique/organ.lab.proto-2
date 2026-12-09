@@ -25,7 +25,7 @@ function Harness({ onReady }: { onReady: (api: ReturnType<typeof useViewport>) =
  * the update the assertions would read the pre-gesture view (they did, and the
  * failure looked like a broken hook).
  */
-const pointer = (element: Element, type: string, id: number, x: number, y: number) => {
+const pointer = (element: EventTarget, type: string, id: number, x: number, y: number) => {
   act(() => {
     const event = new Event(type, { bubbles: true });
     Object.assign(event, { pointerId: id, pointerType: "touch", clientX: x, clientY: y });
@@ -94,6 +94,59 @@ describe("pinch zoom", () => {
     // An absurd spread must clamp, not explode the camera.
     pointer(canvas, "pointermove", 2, 40000, 300);
     expect(api.viewRef.current.z).toBeLessThanOrEqual(1.6);
+  });
+
+  it("keeps the original midpoint under the fingers when both translate", () => {
+    const { api, canvas } = mount();
+    const initial = { ...api.viewRef.current };
+    pointer(canvas, "pointerdown", 1, 100, 100);
+    pointer(canvas, "pointerdown", 2, 200, 100);
+    pointer(window, "pointermove", 1, 150, 120);
+    pointer(window, "pointermove", 2, 250, 120);
+    expect(api.viewRef.current.z).toBeCloseTo(initial.z);
+    expect(api.viewRef.current.x).toBeCloseTo(initial.x + 50);
+    expect(api.viewRef.current.y).toBeCloseTo(initial.y + 20);
+  });
+
+  it("anchors the initial midpoint through a changing spread", () => {
+    const { api, canvas } = mount();
+    const initial = { ...api.viewRef.current };
+    pointer(canvas, "pointerdown", 1, 100, 100);
+    pointer(canvas, "pointerdown", 2, 200, 100);
+    pointer(window, "pointermove", 2, 250, 100);
+    const scale = api.viewRef.current.z / initial.z;
+    expect(api.viewRef.current.x).toBeCloseTo(175 - (150 - initial.x) * scale);
+    expect(api.viewRef.current.y).toBeCloseTo(100 - (100 - initial.y) * scale);
+  });
+
+  it("releases a pointer outside the canvas and accepts a new pinch", () => {
+    const { api, canvas } = mount();
+    pointer(canvas, "pointerdown", 1, 100, 100);
+    pointer(canvas, "pointerdown", 2, 200, 100);
+    pointer(window, "pointerup", 2, 200, 100);
+    expect(api.pinchingRef.current).toBe(false);
+    pointer(canvas, "pointerdown", 3, 200, 100);
+    pointer(window, "pointermove", 3, 250, 100);
+    expect(api.viewRef.current.z).toBeGreaterThan(1);
+    pointer(window, "pointercancel", 3, 250, 100);
+    expect(api.pinchingRef.current).toBe(false);
+  });
+
+  it("clears tracked pointers if the window loses focus", () => {
+    const { api, canvas } = mount();
+    pointer(canvas, "pointerdown", 1, 100, 100);
+    pointer(canvas, "pointerdown", 2, 200, 100);
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(api.pinchingRef.current).toBe(false);
+    const before = { ...api.viewRef.current };
+    pointer(window, "pointermove", 2, 300, 100);
+    expect(api.viewRef.current).toEqual(before);
+    pointer(canvas, "pointerdown", 3, 100, 100);
+    pointer(canvas, "pointerdown", 4, 200, 100);
+    pointer(window, "pointermove", 4, 250, 100);
+    expect(api.viewRef.current.z).toBeGreaterThan(before.z);
   });
 
   it("re-arms cleanly after a finger is lifted", () => {

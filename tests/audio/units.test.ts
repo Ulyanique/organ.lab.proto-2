@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   installFakeAudioContext,
   type FakeAudioContext,
   type FakeOscillator,
+  type FakeStereoPanner,
 } from "../fakes/audioContext";
 import {
   buildImpulseResponse,
@@ -49,48 +50,161 @@ describe("OrganUnit — one rank, one pipe", () => {
   const make = (params: Params = {}) =>
     new OrganUnit(host, "o", { ...defaultParams("organ"), ...params }, { rng: createRng(1) });
 
-  it("tunes one pipe per drawbar rank, not one stacked spectrum", () => {
+  it("preallocates only the main ranks for a small voice pool", () => {
     const organ = make();
-    // Nine drawbars → nine oscillators, all created before any note is played.
-    expect(fake.createOscillator.mock.calls.length).toBeGreaterThanOrEqual(HARMONICS.length);
+    expect(fake.createOscillator.mock.calls.length).toBe(1 + 8 * HARMONICS.length);
+    organ.noteOn(60, 1, 1, 0.5);
+    expect(fake.createOscillator.mock.calls.length).toBe(1 + 8 * HARMONICS.length);
     expect(organ.ranks).toBe(HARMONICS.length);
     organ.dispose();
   });
 
-  it("starts every pipe once, at creation, and never again", () => {
-    const organ = make();
-    const pipes = fake.createOscillator.mock.results.map((r) => r.value as FakeOscillator);
-    const startsAtCreation = pipes.map((osc) => osc.start.mock.calls.length);
-    expect(startsAtCreation.every((count) => count === 1)).toBe(true);
+  it("keeps unused voices disconnected and parks a voice after its release", () => {
+    const organ = make({ polyphony: 2, release: 1 });
+    const panners = fake.createStereoPanner.mock.results.map((r) => r.value as FakeStereoPanner);
+    expect(panners.every((panner) => panner.connect.mock.calls.length === 0)).toBe(true);
+    organ.noteOn(60, 0, 1, 1);
+    expect(panners[0].connect).toHaveBeenCalledTimes(1);
+    expect(panners[1].connect).not.toHaveBeenCalled();
+    organ.parkIdleVoices(2.9);
+    expect(panners[0].disconnect).not.toHaveBeenCalled();
+    organ.parkIdleVoices(3);
+    expect(panners[0].disconnect).toHaveBeenCalledTimes(1);
+    organ.noteOn(60, 4, 1, 1);
+    expect(panners[0].connect).toHaveBeenCalledTimes(2);
+    organ.dispose();
+  });
 
+  it("resizes polyphony, fades removed voices, and cleans up on disposal", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 2 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 2 * HARMONICS.length);
+      organ.noteOn(60, 0, 4, 1);
+      organ.noteOn(64, 0, 4, 1);
+      const removedEnvelope = organ.envelopeFor(64)!;
+      organ.setParams({ ...defaultParams("organ"), polyphony: 1 });
+      expect(organ.sounding).toBe(1);
+      expect(removedEnvelope.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.06);
+      expect(vi.getTimerCount()).toBe(1);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 3 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 2 * HARMONICS.length);
+      vi.advanceTimersByTime(16);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * HARMONICS.length);
+      organ.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(
+        fake.createOscillator.mock.results.every(
+          (r) => (r.value as FakeOscillator).stop.mock.calls.length === 1,
+        ),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("releases faded voices after resizing without disposing the whole organ", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 2 });
+      const oscillators = fake.createOscillator.mock.results.map(
+        (result) => result.value as FakeOscillator,
+      );
+      organ.setParams({ ...defaultParams("organ"), polyphony: 1 });
+      expect(oscillators.every((osc) => osc.stop.mock.calls.length === 0)).toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(oscillators.filter((osc) => osc.stop.mock.calls.length === 1)).toHaveLength(
+        HARMONICS.length,
+      );
+      organ.noteOn(60, 0, 1, 0.8);
+      expect(organ.sounding).toBe(1);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clamps invalid and excessive polyphony", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: -100 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + HARMONICS.length);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 100 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + HARMONICS.length);
+      vi.advanceTimersByTime(23 * 8);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 24 * HARMONICS.length);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("warms spare voices incrementally and cancels obsolete growth and disposal", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 2 });
+      organ.setParams({ ...defaultParams("organ"), polyphony: 24 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 2 * HARMONICS.length);
+      vi.advanceTimersByTime(8);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 3 * HARMONICS.length);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 3 });
+      vi.advanceTimersByTime(1000);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 3 * HARMONICS.length);
+      organ.setParams({ ...defaultParams("organ"), polyphony: 24 });
+      organ.dispose();
+      vi.advanceTimersByTime(1000);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 3 * HARMONICS.length);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("creates a missing voice immediately for notes while warming, with enabled couplers", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 1, coupler4: 1, coupler16: 1 });
+      organ.setParams({ ...defaultParams("organ"), polyphony: 4, coupler4: 1, coupler16: 1 });
+      for (let i = 0; i < 4; i++) organ.noteOn(60 + i, 0, 4, 1);
+      expect(organ.sounding).toBe(4);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * 3 * HARMONICS.length);
+      vi.advanceTimersByTime(50);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 4 * 3 * HARMONICS.length);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps initial large pools bounded and warms the remaining slots", () => {
+    vi.useFakeTimers();
+    try {
+      const organ = make({ polyphony: 24 });
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 8 * HARMONICS.length);
+      vi.advanceTimersByTime(16 * 8);
+      expect(fake.createOscillator).toHaveBeenCalledTimes(1 + 24 * HARMONICS.length);
+      organ.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts each pipe once and reuses the same voice for a repeated note", () => {
+    const organ = make();
     organ.noteOn(60, 1, 1, 0.5);
-    organ.noteOn(64, 1, 1, 0.5);
-    // Playing notes must not start (or allocate) anything new.
-    expect(pipes.map((osc) => osc.start.mock.calls.length)).toEqual(startsAtCreation);
+    const pipes = fake.createOscillator.mock.results.map((r) => r.value as FakeOscillator);
+    expect(pipes.every((osc) => osc.start.mock.calls.length === 1)).toBe(true);
+    organ.noteOn(60, 2, 1, 0.5);
+    expect(fake.createOscillator.mock.calls.length).toBe(pipes.length);
+    expect(pipes.every((osc) => osc.start.mock.calls.length === 1)).toBe(true);
     organ.dispose();
   });
 
-  it("allocates zero audio nodes per note, of every kind", () => {
+  it("reuses allocated voices once the pool reaches its limit", () => {
     const organ = make({ chiff: 0.5, ensemble: 1 });
-    const snapshot = () => ({
-      oscillators: fake.createOscillator.mock.calls.length,
-      gains: fake.createGain.mock.calls.length,
-      panners: fake.createStereoPanner.mock.calls.length,
-      filters: fake.createBiquadFilter.mock.calls.length,
-      sources: fake.createBufferSource.mock.calls.length,
-    });
-    const before = snapshot();
-    for (let index = 0; index < 64; index += 1)
-      organ.noteOn(48 + (index % 24), index * 0.25, 0.5, 0.7);
-    // The whole point of the pool: playback does no graph construction at all.
-    expect(snapshot()).toEqual(before);
-    organ.dispose();
-  });
-
-  it("allocates nothing on the audio path: same oscillators for many notes", () => {
-    const organ = make();
+    for (let i = 0; i < 8; i++) organ.noteOn(48 + i, 0, 10, 0.7);
     const created = fake.createOscillator.mock.calls.length;
-    for (const midi of [60, 62, 64, 65, 67, 69, 71, 72]) organ.noteOn(midi, 1, 2, 0.6);
+    expect(created).toBe(1 + 8 * HARMONICS.length);
+    for (let i = 0; i < 10; i++) organ.noteOn(80 + i, 0, 10, 0.7);
     expect(fake.createOscillator.mock.calls.length).toBe(created);
     organ.dispose();
   });
@@ -160,9 +274,9 @@ describe("OrganUnit — one rank, one pipe", () => {
 
   it("keeps polyphony bounded and steals the oldest voice", () => {
     const organ = make();
-    // More notes than the pool: this must not allocate a 25th voice.
+    // More notes than the pool must not grow it.
     for (let index = 0; index < 40; index += 1) organ.noteOn(48 + index, 0, 1, 0.5);
-    expect(organ.sounding).toBeLessThanOrEqual(24);
+    expect(organ.sounding).toBeLessThanOrEqual(8);
     organ.dispose();
   });
 
@@ -172,6 +286,23 @@ describe("OrganUnit — one rank, one pipe", () => {
     const after = organ.sounding;
     organ.noteOn(60, 0.1, 1, 0.5);
     expect(organ.sounding).toBe(after);
+    organ.dispose();
+  });
+
+  it("fades a stolen single voice before retuning", () => {
+    const organ = make({ polyphony: 1, chiff: 0 });
+    organ.noteOn(60, 0, 4, 0.5);
+    const envelope = organ.envelopeFor(60)!;
+    fake.currentTime = 1;
+    organ.noteOn(64, 1, 4, 0.5);
+    const ramp = vi.mocked(envelope.gain.linearRampToValueAtTime).mock.calls.at(-1)!;
+    expect(ramp[0]).toBe(0);
+    expect(ramp[1]).toBeCloseTo(1.024);
+    const voiceStart = vi.mocked(envelope.gain.setValueAtTime).mock.calls.at(-1)!;
+    expect(voiceStart[1]).toBeCloseTo(1.025);
+    expect(organ.activeVoiceCount(1.01)).toBe(0);
+    expect(organ.activeVoiceCount(1.1)).toBe(1);
+    expect(organ.activeVoiceCount(100)).toBe(0);
     organ.dispose();
   });
 
@@ -228,12 +359,12 @@ describe("OrganUnit — one rank, one pipe", () => {
     organ.dispose();
   });
 
-  it("creates the chiff chain once, not per note", () => {
+  it("reuses the chiff chain when a voice is reused", () => {
     const organ = make({ chiff: 0.5 });
-    const atCreation = fake.createBufferSource.mock.calls.length;
-    for (const midi of [60, 62, 64, 65]) organ.noteOn(midi, 1, 1, 0.5);
-    // The noise source belongs to the voice and is reused: no per-note allocation.
-    expect(fake.createBufferSource.mock.calls.length).toBe(atCreation);
+    organ.noteOn(60, 1, 1, 0.5);
+    const created = fake.createBufferSource.mock.calls.length;
+    organ.noteOn(60, 2, 1, 0.5);
+    expect(fake.createBufferSource.mock.calls.length).toBe(created);
     organ.dispose();
   });
 
@@ -349,13 +480,9 @@ describe("OrganUnit — one rank, one pipe", () => {
         }[];
       }
     ).voices.find((candidate) => candidate.midi === 60)!;
-    // Both coupler registers start muted (gain → 0).
-    for (const regIndex of [1, 2]) {
-      for (const pipe of voice.registers[regIndex]!) {
-        const last = pipe.gain.gain.setValueAtTime.mock.calls.at(-1)!;
-        expect(last[0]).toBe(0);
-      }
-    }
+    // Disabled couplers do not allocate or run any oscillators.
+    expect(voice.registers[1]).toHaveLength(0);
+    expect(voice.registers[2]).toHaveLength(0);
     organ.dispose();
   });
 
@@ -370,31 +497,23 @@ describe("OrganUnit — one rank, one pipe", () => {
         }[];
       }
     ).voices.find((candidate) => candidate.midi === 60)!;
-    const before = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.length;
+    expect(voice.registers[1]).toHaveLength(0);
 
     organ.setParams({ ...defaultParams("organ"), coupler4: 1 });
 
-    const after = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.length;
-    expect(after).toBeGreaterThan(before);
+    expect(voice.registers[1]).toHaveLength(HARMONICS.length);
     // The newly activated register aims at an audible drawbar level, not silence.
     const last = voice.registers[1]![0]!.gain.gain.setTargetAtTime.mock.calls.at(-1)!;
     expect(last[0]).toBeGreaterThan(0);
     organ.dispose();
   });
 
-  it("allocates zero audio nodes per note even with both kopulas on", () => {
+  it("reuses voices with both kopulas enabled", () => {
     const organ = make({ coupler4: 1, coupler16: 1, chiff: 0.5, ensemble: 1 });
-    const snapshot = () => ({
-      oscillators: fake.createOscillator.mock.calls.length,
-      gains: fake.createGain.mock.calls.length,
-      panners: fake.createStereoPanner.mock.calls.length,
-      filters: fake.createBiquadFilter.mock.calls.length,
-      sources: fake.createBufferSource.mock.calls.length,
-    });
-    const before = snapshot();
-    for (let index = 0; index < 64; index += 1)
-      organ.noteOn(48 + (index % 24), index * 0.25, 0.5, 0.7);
-    expect(snapshot()).toEqual(before);
+    organ.noteOn(60, 0, 1, 0.7);
+    const created = fake.createOscillator.mock.calls.length;
+    organ.noteOn(60, 0.25, 1, 0.7);
+    expect(fake.createOscillator.mock.calls.length).toBe(created);
     organ.dispose();
   });
 

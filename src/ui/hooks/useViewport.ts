@@ -13,6 +13,9 @@ export interface Viewport {
   size: () => Size;
   /** Container size in screen pixels, kept current via ResizeObserver. */
   boxSize: Size;
+  /** Called synchronously when two background touches begin a pinch. */
+  pinchStartRef: React.RefObject<(() => void) | null>;
+  pinchingRef: React.RefObject<boolean>;
   /** Put a world-space point in the middle of the viewport (minimap navigation). */
   centerOn: (center: { x: number; y: number }) => void;
 }
@@ -23,6 +26,8 @@ export function useViewport(
   nodes: readonly NodeData[],
 ): Viewport {
   const [view, setView] = useState<View>(IDENTITY_VIEW);
+  const pinchStartRef = useRef<(() => void) | null>(null);
+  const pinchingRef = useRef(false);
   const [boxSize, setBoxSize] = useState<Size>({ width: 0, height: 0 });
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -112,6 +117,7 @@ export function useViewport(
     let startDistance = 0;
     let startZoom = 1;
     let startView: View = IDENTITY_VIEW;
+    let startAnchor = { x: 0, y: 0 };
 
     const distance = () => {
       const [a, b] = [...points.values()];
@@ -119,10 +125,17 @@ export function useViewport(
     };
 
     const onDown = (event: PointerEvent) => {
-      if (event.pointerType === "mouse") return;
+      if (event.pointerType === "mouse" || event.target !== el || points.size >= 2) return;
       points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (points.size === 2) {
+        pinchingRef.current = true;
+        pinchStartRef.current?.();
         startDistance = distance();
+        const [a, b] = [...points.values()];
+        const rect = el.getBoundingClientRect();
+        if (a && b) {
+          startAnchor = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
+        }
         // Read the live view from the ref: `setView` is processed on the next
         // render, so capturing the start state inside its updater would leave the
         // gesture working from a stale (often identity) view.
@@ -140,30 +153,42 @@ export function useViewport(
       const rect = el.getBoundingClientRect();
       const factor = distance() / startDistance;
       const zoom = clamp(startZoom * factor, MIN_ZOOM, MAX_ZOOM);
-      // Keep the point between the fingers stationary while the spread changes.
+      // Keep the original midpoint's world point under the current midpoint,
+      // allowing the pair of fingers to translate as well as zoom.
       const anchor = { x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
       const k = zoom / startView.z;
       setView({
         z: zoom,
-        x: anchor.x - (anchor.x - startView.x) * k,
-        y: anchor.y - (anchor.y - startView.y) * k,
+        x: anchor.x - (startAnchor.x - startView.x) * k,
+        y: anchor.y - (startAnchor.y - startView.y) * k,
       });
     };
 
     const onUp = (event: PointerEvent) => {
       points.delete(event.pointerId);
-      if (points.size < 2) startDistance = 0;
+      if (points.size < 2) {
+        startDistance = 0;
+        pinchingRef.current = false;
+      }
     };
 
+    const reset = () => {
+      points.clear();
+      startDistance = 0;
+      pinchingRef.current = false;
+    };
     el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onUp);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", reset);
     return () => {
+      reset();
       el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("blur", reset);
     };
   }, [containerRef]);
 
@@ -174,7 +199,18 @@ export function useViewport(
     fitOnce.current();
   }, []);
 
-  return { view, viewRef, setView, fit, zoomBy, size, boxSize, centerOn };
+  return {
+    view,
+    viewRef,
+    setView,
+    fit,
+    zoomBy,
+    size,
+    boxSize,
+    centerOn,
+    pinchStartRef,
+    pinchingRef,
+  };
 }
 
 /** Screen-space delta → world-space delta for the current zoom. */

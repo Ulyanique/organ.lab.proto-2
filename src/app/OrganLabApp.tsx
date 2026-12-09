@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { PRESETS } from "../graph/presets";
-import { railIsDrawer } from "../ui/lib/device";
+import { engine } from "../audio/engine";
+import { captureAudioReport } from "../audio/audioReport";
+import { version } from "../../package.json";
+import { AudioReportDialog } from "../ui/components/AudioReportDialog";
 import { useDevice } from "../ui/hooks/useDevice";
 import { useHotkeys } from "../ui/hooks/useHotkeys";
 import { Header } from "../ui/components/Header";
-import { NodePalette } from "../ui/components/NodePalette";
 import { PatchCanvas } from "../ui/components/PatchCanvas";
 import { CommandPalette } from "../ui/components/CommandPalette";
 import { HistoryControls } from "../ui/components/HistoryControls";
@@ -20,10 +22,12 @@ export function OrganLabApp() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [audioReport, setAudioReport] = useState<string | null>(null);
+  const closeAudioReport = useCallback(() => setAudioReport(null), []);
+  const refreshAudioReport = () =>
+    setAudioReport(captureAudioReport(engine, navigator.userAgent, version));
   const session = usePatchSession(containerRef);
   const device = useDevice();
-  const railAsDrawer = railIsDrawer(device);
   const { history, viewport, status } = session;
 
   /** Ctrl/Cmd+C — keep the payload in-app and, best-effort, in the OS clipboard. */
@@ -92,7 +96,7 @@ export function OrganLabApp() {
    * dumb lists and every action goes through the session API the keyboard uses.
    */
   const runCommandById = useCallback(
-    (id: string) => {
+    (id: string, world?: { x: number; y: number }) => {
       const [kind, value] = id.split(":");
       switch (`${kind}:${value}`) {
         case "patch:export":
@@ -146,7 +150,7 @@ export function OrganLabApp() {
       }
       // `node-add:<type>` inserts a node, `node-focus:<id>` centres the camera on one.
       if (kind === "node-add" && value) {
-        session.addNode(value as Parameters<typeof session.addNode>[0]);
+        session.addNode(value as Parameters<typeof session.addNode>[0], world);
         return;
       }
       if (kind === "node-focus" && value) {
@@ -174,13 +178,15 @@ export function OrganLabApp() {
     <div className="relative flex h-full flex-col bg-[#08080a] text-[#cfcfd6]">
       <Header
         compact={device.size === "compact"}
-        onOpenNodes={railAsDrawer ? () => setDrawerOpen(true) : undefined}
         presets={presets}
         activePreset={session.activePreset}
         elapsed={status.elapsed}
         running={session.running}
         onSelectPreset={session.selectPreset}
         onToggleTransport={() => void session.toggleTransport()}
+        onTestAudio={() => void (session.running ? session.testEngineAudio() : session.testAudio())}
+        onInspectAudio={session.inspectAudio}
+        onAudioReport={refreshAudioReport}
         history={
           <HistoryControls
             snapshot={history.snapshot}
@@ -218,41 +224,19 @@ export function OrganLabApp() {
       />
 
       <div className="flex min-h-0 flex-1">
-        {/* Wide screens keep the catalogue as a permanent rail; compact ones fold it
-            into a drawer, because 176 px of a 700 px canvas is the difference
-            between usable and not. */}
-        {!railAsDrawer && <NodePalette onAdd={session.addNode} pointer={device.pointer} />}
-        {railAsDrawer && drawerOpen && (
-          <>
-            <div
-              className="absolute inset-0 z-30 bg-black/50"
-              aria-hidden="true"
-              onClick={() => setDrawerOpen(false)}
-            />
-            <div className="absolute inset-y-0 left-0 z-40 pt-12 pb-7">
-              <NodePalette
-                variant="drawer"
-                pointer={device.pointer}
-                onAdd={(type) => {
-                  session.addNode(type);
-                  setDrawerOpen(false);
-                }}
-                onClose={() => setDrawerOpen(false)}
-              />
-            </div>
-          </>
-        )}
-
         <main className="relative min-w-0 flex-1">
           <PatchCanvas
             graph={session.graph}
             view={viewport.view}
+            pinchStartRef={viewport.pinchStartRef}
+            pinchingRef={viewport.pinchingRef}
             containerRef={containerRef}
             onViewChange={viewport.setView}
             onMove={session.moveNode}
             onParams={session.patchParams}
             onRemove={session.removeNode}
             onConnect={session.connectPorts}
+            onRewire={session.rewireEdge}
             onDisconnect={session.disconnectEdge}
             onZoomBy={viewport.zoomBy}
             onFit={() => viewport.fit()}
@@ -271,7 +255,7 @@ export function OrganLabApp() {
           />
           {!session.running && status.elapsed === 0 && (
             <div className="pointer-events-none absolute left-4 top-4 text-[10px] uppercase tracking-[0.25em] text-[#5d5d66]">
-              Нажмите «Запуск» или пробел
+              Нажмите «Запуск» или пробел · ПКМ / долгое нажатие — добавить узел
             </div>
           )}
         </main>
@@ -290,6 +274,13 @@ export function OrganLabApp() {
         />
       )}
 
+      {audioReport !== null && (
+        <AudioReportDialog
+          report={audioReport}
+          onRefresh={refreshAudioReport}
+          onClose={closeAudioReport}
+        />
+      )}
       <StatusBar
         running={session.running}
         keyName={status.key}
@@ -297,6 +288,9 @@ export function OrganLabApp() {
         nodeCount={session.graph.nodes.length}
         edgeCount={session.graph.edges.length}
         saved={session.saved}
+        schedulerDelayMs={status.schedulerDelayMs}
+        schedulerWarning={status.schedulerWarning}
+        voices={status.voices}
         notice={session.notice}
         selectedCount={session.selection.ids.length}
       />

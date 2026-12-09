@@ -67,6 +67,7 @@ class FakeAnalyser extends FakeNode {
   smoothingTimeConstant = 0.8;
   frequencyBinCount = 1024;
   getByteFrequencyData = vi.fn();
+  getFloatTimeDomainData = vi.fn();
 }
 
 class FakeCompressor extends FakeNode {
@@ -95,6 +96,10 @@ export class FakeAudioContext {
   destination = new FakeGain();
   resume = vi.fn(() => {
     this.state = "running";
+    return Promise.resolve();
+  });
+  close = vi.fn(() => {
+    this.state = "closed";
     return Promise.resolve();
   });
   suspend = vi.fn(() => {
@@ -135,4 +140,4 @@ export function installFakeAudioContext(): FakeAudioContext {
 }
 
 export type { FakeAudioContext as FakeAudioContextType };
-export { FakeGain, FakeOscillator, FakeNode, FakeParam };
+export { FakeGain, FakeOscillator, FakeNode, FakeParam, FakeAnalyser, FakeStereoPanner };

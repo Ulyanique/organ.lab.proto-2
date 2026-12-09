@@ -83,6 +83,17 @@ export function removeNodes(graph: Graph, ids: readonly string[]): Graph {
 export function patchParams(graph: Graph, id: string, patch: Params): Graph {
   const node = nodeById(graph, id);
   if (!node) return graph;
+  const changed = Object.entries(patch).some(([key, value]) => {
+    const previous = node.params[key];
+    if (Array.isArray(value) && Array.isArray(previous)) {
+      return (
+        value.length !== previous.length ||
+        value.some((item, index) => !Object.is(item, previous[index]))
+      );
+    }
+    return !Object.is(value, previous);
+  });
+  if (!changed) return graph;
   return {
     ...graph,
     nodes: graph.nodes.map((n) => (n.id === id ? { ...n, params: { ...n.params, ...patch } } : n)),
@@ -110,6 +121,16 @@ export function connect(graph: Graph, a: PortRef, b: PortRef): Graph {
     toPort: inn.port,
   };
   return { ...graph, edges: [...edges, edge] };
+}
+
+/** Move an existing cable atomically; invalid targets leave the original intact. */
+export function rewire(graph: Graph, edgeId: string, target: PortRef): Graph {
+  const edge = graph.edges.find((candidate) => candidate.id === edgeId);
+  if (!edge || target.dir !== "in") return graph;
+  if (target.node === edge.to && target.port === edge.toPort) return graph;
+  const without = disconnect(graph, edgeId);
+  const next = connect(without, { node: edge.from, port: edge.fromPort, dir: "out" }, target);
+  return next === without ? graph : next;
 }
 
 export function disconnect(graph: Graph, edgeId: string): Graph {

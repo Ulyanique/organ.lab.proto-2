@@ -31,6 +31,8 @@ export interface MenuRequest {
   /** Where the pointer was, in screen coordinates (viewport-relative). */
   x: number;
   y: number;
+  /** Canvas-space anchor captured when the menu opened. */
+  world?: { x: number; y: number };
   /** Target under the pointer, if any. */
   target:
     | { kind: "node"; id: string }
