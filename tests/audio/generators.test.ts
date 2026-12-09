@@ -857,6 +857,32 @@ describe("MelodyUnit", () => {
     expect(notes[0]).not.toEqual(notes[2]);
   });
 
+  it("keeps a seeded reference sequence across all melody rhythm modes", () => {
+    const sequences = [0, 1, 2, 3].map((rhythm) => {
+      const melody = new MelodyUnit(
+        fakeHost(),
+        "m",
+        {
+          ...defaultParams("melody"),
+          rhythm,
+          contour: 0,
+          memory: 0.7,
+          phraseGaps: 0.3,
+          chordTones: 0.6,
+          expression: 0.4,
+          articulation: 0.3,
+        },
+        { rng: createRng(109) },
+      );
+      const sink = fakeSink();
+      melody.contextSource = { getContext: () => keyCtx() };
+      melody.sinks.push(sink);
+      for (let beat = 0; beat < 128; beat += 4) melody.run(windowOf(beat, beat + 4, beat * 0.5));
+      return sink.notes.map((note) => note.map((value) => Number(value.toFixed(6))));
+    });
+    expect(sequences).toMatchSnapshot();
+  });
+
   it("does nothing without an upstream context", () => {
     const melody = new MelodyUnit(fakeHost(), "m", defaultParams("melody"));
     const sink = fakeSink();
